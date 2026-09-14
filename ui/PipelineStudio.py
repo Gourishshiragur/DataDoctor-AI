@@ -33,14 +33,14 @@ def _backend_badge():
     mode_label = status.get("mode", "demo").title()
     if status["fallback"]:
         st.caption(
-            f"💾 Served by **DuckDB (fallback)** — {mode_label} Mode's Databricks unavailable: {status['reason']}"
+            f"ðŸ’¾ Served by **DuckDB (fallback)** — {mode_label} Mode's Databricks unavailable: {status['reason']}"
         )
     elif status["actual_backend"] == "databricks":
         st.caption(
-            f"💾 Served by **Databricks SQL Warehouse** ({mode_label} workspace)"
+            f"ðŸ’¾ Served by **Databricks SQL Warehouse** ({mode_label} workspace)"
         )
     else:
-        st.caption(f"💾 Served by **DuckDB** ({mode_label} Mode)")
+        st.caption(f"ðŸ’¾ Served by **DuckDB** ({mode_label} Mode)")
 
 
 def _live_delay():
@@ -98,7 +98,7 @@ def _render_animated_flow(dataset_name: str, silver_result: dict, gold_result: d
                 fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="2"/>
           <text x="{node_x[i]}" y="{node_y-8}" text-anchor="middle" font-size="13" font-weight="600" fill="#e2e8f0">{label}</text>
           <text x="{node_x[i]}" y="{node_y+10}" text-anchor="middle" font-size="11" fill="#94a3b8">{len(sdf):,} rows</text>
-          <text x="{node_x[i]}" y="{node_y+24}" text-anchor="middle" font-size="10" fill="#64748b">{_human_size(vol)}{' · ' + backend if backend else ''}</text>
+          <text x="{node_x[i]}" y="{node_y+24}" text-anchor="middle" font-size="10" fill="#64748b">{_human_size(vol)}{' Â· ' + backend if backend else ''}</text>
         </g>"""
 
     for i in range(3):
@@ -158,8 +158,8 @@ def _render_data_flow_diagram(
     labels, row_counts = [], []
     for label, sdf, backend in stages:
         vol = sdf.memory_usage(deep=True).sum()
-        backend_tag = f" · {backend}" if backend else ""
-        labels.append(f"{label}<br>{len(sdf):,} rows · {_human_size(vol)}{backend_tag}")
+        backend_tag = f" Â· {backend}" if backend else ""
+        labels.append(f"{label}<br>{len(sdf):,} rows Â· {_human_size(vol)}{backend_tag}")
         row_counts.append(len(sdf))
 
     fig = go.Figure(
@@ -1079,17 +1079,17 @@ def _render_persistent_databricks_status(restored: dict):
 
                     <div>
                         <div class="dd-title">
-                            DataDoctor AI · {'Pipeline Complete' if completed_run else 'Live Pipeline'}
+                            DataDoctor AI Â· {'Pipeline Complete' if completed_run else 'Live Pipeline'}
                         </div>
 
                         <div class="dd-subtitle">
-                            {'Remote Spark execution · completed successfully' if completed_run else 'Remote Spark execution · live stage tracking'}
+                            {'Remote Spark execution Â· completed successfully' if completed_run else 'Remote Spark execution Â· live stage tracking'}
                         </div>
                     </div>
                 </div>
 
                 <div class="dd-live {'completed' if completed_run else ''}">
-                    {'✓ COMPLETED' if completed_run else '● LIVE'}
+                    {'âœ“ COMPLETED' if completed_run else 'â— LIVE'}
                 </div>
 
             </div>
@@ -1097,7 +1097,7 @@ def _render_persistent_databricks_status(restored: dict):
             <div class="dd-pipeline">
 
                 <div class="dd-stage complete">
-                    <div class="dd-icon">↥</div>
+                    <div class="dd-icon">â†¥</div>
                     <div class="dd-name">UPLOADED</div>
                     <div class="dd-detail">SOURCE</div>
                 </div>
@@ -1269,7 +1269,7 @@ def _restore_persistent_databricks_run(dataset_name: str, mode: str):
                             "run_id": "",
                             "life_cycle_state": "PENDING",
                             "result_state": "",
-                            "state_message": "Submitting Databricks Spark job…",
+                            "state_message": "Submitting Databricks Spark jobâ€¦",
                         },
                         "_live": True,
                     }
@@ -1410,12 +1410,18 @@ def _active_persistent_databricks_dataset(mode: str):
 
 
 
+@st.fragment(run_every="2s")
 def _render_live_databricks_region(dataset_name: str, mode: str):
-    """Render the current persisted Databricks run state once.
+    """Render and continuously refresh ONLY the live Databricks region.
 
-    Databricks stage-status data is authoritative. This function does not
-    schedule Streamlit reruns or start another Spark execution.
+    The fragment polls the persisted Databricks state every 2 seconds.
+    The rest of Pipeline Studio is not rerun, so the page remains visually
+    stable without the white-screen refresh/blink.
     """
+
+    # Databricks stage-status data is authoritative.
+    # This function does not schedule Streamlit reruns or start another Spark execution.
+
     # A persisted active run always wins over the dataset picker.
     # This prevents navigation back to Studio from switching the live run
     # to the default dataset.
@@ -1523,7 +1529,7 @@ def _find_existing_processed_run(dataset_name: str, mode: str):
 
 
 def _show_existing_processed_run(run: dict, dataset_name: str, mode: str):
-    """Load/display existing Spark results without submitting another run."""
+    # Load/display existing Spark results without submitting another run.
     run_id = str(run.get("run_id") or "")
     summary = run.get("summary") or {}
     run_dataset = str(summary.get("dataset") or run.get("dataset") or dataset_name)
@@ -1615,10 +1621,10 @@ def render():
 
     data_volume_bytes = df.memory_usage(deep=True).sum()
 
-    with st.expander("🔍 Preview raw data", expanded=False):
+    with st.expander("🔍 Preview raw data", expanded=False):
         st.dataframe(df.head(20), use_container_width=True)
         st.caption(
-            f"{len(df):,} rows × {df.shape[1]} columns — **{_human_size(data_volume_bytes)}** in memory"
+            f"{len(df):,} rows Ã— {df.shape[1]} columns — **{_human_size(data_volume_bytes)}** in memory"
         )
 
     explain_toggle = st.toggle(
@@ -1635,7 +1641,7 @@ def render():
         )
     else:
         st.caption(
-            "💾 No Databricks configured for this mode — running the in-app pipeline directly."
+            "ðŸ’¾ No Databricks configured for this mode — running the in-app pipeline directly."
         )
 
     if st.button("▶️ Run Pipeline", type="primary", use_container_width=True):
@@ -1700,12 +1706,12 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
     data_volume_bytes = df.memory_usage(deep=True).sum()
 
     # ---------------- BRONZE ----------------
-    with st.status("🥉 Bronze — raw ingestion", expanded=True) as status:
+    with st.status("ðŸ¥‰ Bronze — raw ingestion", expanded=True) as status:
         history.log_event(
             run_id, "bronze", f"Ingesting {len(df)} rows into Bronze layer"
         )
         st.write(
-            f"Ingesting **{len(df)} rows × {df.shape[1]} columns** ({_human_size(data_volume_bytes)}) as-is, tagging with ingestion metadata..."
+            f"Ingesting **{len(df)} rows Ã— {df.shape[1]} columns** ({_human_size(data_volume_bytes)}) as-is, tagging with ingestion metadata..."
         )
         runtime_state.update_stage(
             run_id,
@@ -1730,11 +1736,11 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
             f"{_human_size(bronze_df.memory_usage(deep=True).sum())})."
         )
         _backend_badge()
-        status.update(label="🥉 Bronze — complete", state="complete")
+        status.update(label="ðŸ¥‰ Bronze — complete", state="complete")
     progress.progress(20, text="Bronze complete")
 
     # ---------------- PROFILING ----------------
-    with st.status("📐 Profiling raw data", expanded=True) as status:
+    with st.status("ðŸ“ Profiling raw data", expanded=True) as status:
         runtime_state.update_stage(
             run_id,
             "profiling",
@@ -1761,12 +1767,12 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
             f"**{raw_profile['overall_null_pct']}% average nulls** across columns."
         )
         st.write(f"Initial quality score: {score_color(raw_score)} **{raw_score}/100**")
-        status.update(label="📐 Profiling — complete", state="complete")
+        status.update(label="ðŸ“ Profiling — complete", state="complete")
     progress.progress(35, text="Profiling complete")
 
     # ---------------- SILVER (quality + repair) ----------------
     with st.status(
-        "🥈 Silver — quality checks & self-healing repair", expanded=True
+        "ðŸ¥ˆ Silver — quality checks & self-healing repair", expanded=True
     ) as status:
         history.log_event(run_id, "silver", "Running pre-repair quality checks")
         st.write(
@@ -1778,7 +1784,7 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
 
         failed_pre = [c for c in result["pre_checks"] if not c["passed"]]
         st.write(
-            f"⚠️ **{len(failed_pre)}/{len(result['pre_checks'])}** checks failed before repair."
+            f"âš ï¸ **{len(failed_pre)}/{len(result['pre_checks'])}** checks failed before repair."
         )
 
         runtime_state.update_stage(
@@ -1805,7 +1811,7 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
                 line = f"- `{action['column_name']}` — {action['issue']} → **{action['action']}** ({action['rows_affected']} rows)"
                 st.markdown(line)
                 if action.get("explanation"):
-                    st.caption(f"🩺 {action['explanation']}")
+                    st.caption(f"ðŸ©º {action['explanation']}")
         else:
             st.write("No repairs were necessary — data already passed all checks.")
 
@@ -1844,7 +1850,7 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
         )
         if result.get("below_minimum"):
             st.warning(
-                f"⚠️ Quality score **{result['quality_score']}** is below your configured minimum "
+                f"âš ï¸ Quality score **{result['quality_score']}** is below your configured minimum "
                 f"({load_settings()['quality']['minimum_score']}) — check Settings to adjust the threshold."
             )
         else:
@@ -1867,7 +1873,7 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
         )
 
         _backend_badge()
-        status.update(label="🥈 Silver — complete", state="complete")
+        status.update(label="ðŸ¥ˆ Silver — complete", state="complete")
     progress.progress(70, text="Silver complete")
 
     # ---------------- GOLD ----------------
@@ -1929,11 +1935,13 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
 
 
 def _render_databricks_job_section(dataset_name: str, df: pd.DataFrame):
-    """Available in BOTH modes now: uploads the dataset to a Unity Catalog Volume and
-    submits a real Databricks Job that runs Bronze/Silver/Gold natively as Spark on
-    the active mode's workspace (dbx_enterprise/notebooks/bronze_silver_gold_job.py) —
-    separate from the in-app pandas pipeline above. Hidden entirely when that mode's
-    Databricks credentials aren't configured."""
+    """
+    Upload the dataset and optionally submit the native Databricks Spark job.
+
+    This advanced path is available in both Demo and Enterprise modes when
+    the active mode Databricks credentials are configured. It is separate
+    from the normal in-app pandas pipeline.
+    """
     settings = load_settings()
     mode = current_mode(settings)
     if not is_databricks_configured(settings, mode):
@@ -1997,7 +2005,7 @@ def _render_databricks_job_section(dataset_name: str, df: pd.DataFrame):
                     {"mode": mode, "error": str(e)},
                 )
                 st.warning(
-                    "⚠️ **Falling back to the in-app pipeline** since the native Job "
+                    "âš ï¸ **Falling back to the in-app pipeline** since the native Job "
                     "couldn't be submitted — this run will use the SQL Warehouse/DuckDB "
                     "path instead of Spark. Logged to the audit trail."
                 )
@@ -2020,7 +2028,7 @@ def _render_results(dataset_name: str):
 
     # The live glass pipeline above is the only execution animation.
     # Results should remain static after completion; keep the Sankey for exact numbers.
-    with st.expander("🔍 Exact flow numbers (Sankey)", expanded=False):
+    with st.expander("🔍 Exact flow numbers (Sankey)", expanded=False):
         _render_data_flow_diagram(dataset_name, silver_result, gold_result)
 
     tab1, tab2, tab3 = st.tabs(
@@ -2037,8 +2045,12 @@ def _render_results(dataset_name: str):
         )
     with tab3:
         for c in silver_result["post_checks"]:
+            icon = "PASS" if c.get("passed") else "FAIL"
+            status = "Passed" if c.get("passed") else "Failed"
+            st.write(f"{icon} {c.get('name', 'Quality check')}: {status}")
+            if c.get("message"):
+                st.caption(str(c["message"]))
             icon = "✅" if c["passed"] else "❌"
             st.write(f"{icon} **{c['check_name']}**")
             if not c["passed"]:
                 st.json(c["details"])
-

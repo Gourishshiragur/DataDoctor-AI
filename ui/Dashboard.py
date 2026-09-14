@@ -332,22 +332,27 @@ def _sync_persistent_databricks_runs():
             ).upper()
 
             if lifecycle in ("PENDING", "RUNNING"):
-                # The in-memory runtime can disappear when Streamlit
-                # reruns or when the user navigates between pages.
-                # Reconstruct it from durable SQLite history first.
-                if runtime_state.get_run(run["run_id"]) is None:
-                    runtime_state.recover_run(run["run_id"])
+                # The Databricks stage-status Delta table is the authoritative
+                # source for the actual Bronze -> Profiling -> Quality ->
+                # Repair -> Silver -> Gold progress.
+                #
+                # Do NOT force only Bronze to RUNNING here. Dashboard must
+                # project the same stage state that Pipeline Studio displays.
+                try:
+                    from ui.PipelineStudio import _sync_databricks_runtime_state
 
-                if runtime_state.get_run(run["run_id"]) is not None:
-                    runtime_state.update_stage(
-                        run["run_id"],
-                        "bronze",
-                        "running",
-                        message=(
-                            f"Databricks Spark Job {dbx_run_id} ? "
-                            f"{lifecycle}"
-                        ),
-                    )
+                    restored = {
+                        "run_id": run["run_id"],
+                        "dataset": run.get("dataset") or summary.get("dataset") or "",
+                        "mode": mode,
+                        "summary": summary,
+                    }
+
+                    _sync_databricks_runtime_state(restored)
+                except Exception:
+                    # Databricks polling must never break Dashboard rendering.
+                    pass
+
                 continue
 
             # ---------------------------------------------------------
@@ -482,7 +487,6 @@ def _sync_persistent_databricks_runs():
 
 
 def render():
-    _sync_persistent_databricks_runs()
     # Reconcile abandoned local executions before calculating operational KPIs.
     # This prevents historical Streamlit interruptions from appearing forever
     # as active pipeline runs.
@@ -563,7 +567,53 @@ def render():
                 """,
             )
 
-    # ------------------------------------------------------------------
+@st.fragment(run_every="2s")
+def _render_live_pipeline():
+    """
+    Refresh ONLY the live pipeline component.
+
+    Databricks state is synchronized in the background fragment and the
+    glass pipeline is redrawn without rerunning the complete Dashboard.
+    """
+    try:
+        _sync_persistent_databricks_runs()
+    except Exception:
+        pass
+
+    try:
+        runs = history.get_runs(limit=100)
+
+        active_runs = [
+            r for r in runs
+            if str(r.get("status") or "").lower() == "running"
+        ]
+
+        latest_run = (
+            active_runs[0]
+            if active_runs
+            else (runs[0] if runs else None)
+        )
+
+        if latest_run:
+            live_run_id = (
+                latest_run.get("run_id")
+                or latest_run.get("id")
+            )
+
+            if live_run_id:
+                st.markdown(
+                    '<div class="dd-section">Live Pipeline Flow</div>',
+                    unsafe_allow_html=True,
+                )
+                live_flow.render(str(live_run_id))
+
+    except Exception:
+        # The live component must never break the rest of Dashboard.
+        pass
+
+
+    _render_live_pipeline()
+
     # ------------------------------------------------------------------
     # Health + incident
     # ------------------------------------------------------------------
