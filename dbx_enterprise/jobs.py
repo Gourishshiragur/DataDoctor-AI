@@ -171,7 +171,7 @@ def get_bundled_notebook_source() -> str:
 
 def submit_job_run(source_path: str, dataset_name: str, notebook_path: str = DEFAULT_WORKSPACE_NOTEBOOK_PATH,
                     catalog: Optional[str] = None, schema: Optional[str] = None,
-                    cluster_spec: Optional[dict] = None, mode: Optional[str] = None, datadoctor_run_id: Optional[str] = None) -> str:
+                    cluster_spec: Optional[dict] = None, mode: Optional[str] = None, datadoctor_run_id: Optional[str] = None, input_format: str = "csv", optimize_after_load: Optional[bool] = None) -> str:
     """Submits a one-time Databricks Job run. Defaults to serverless (no `new_cluster`
     block) since Free Edition workspaces generally can't provision classic clusters."""
     settings = load_settings()
@@ -179,6 +179,18 @@ def submit_job_run(source_path: str, dataset_name: str, notebook_path: str = DEF
     db_cfg = _cfg(mode)
     catalog = catalog or db_cfg.get("catalog", "main")
     schema = schema or db_cfg.get("schema", "default")
+
+    input_format = str(input_format or "csv").strip().lower()
+    if input_format not in {"csv", "json", "jsonl", "ndjson"}:
+        raise ValueError(f"Unsupported input_format: {input_format}")
+
+    if optimize_after_load is None:
+        configured_optimize = pipeline.get("optimize_after_load", True)
+        optimize_enabled = str(configured_optimize).strip().lower() in {
+            "true", "1", "yes", "on"
+        }
+    else:
+        optimize_enabled = bool(optimize_after_load)
 
     task: dict = {
         "task_key": "bronze_silver_gold",
@@ -188,6 +200,7 @@ def submit_job_run(source_path: str, dataset_name: str, notebook_path: str = DEF
                 "catalog": catalog,
                 "schema": schema,
                 "source_path": source_path,
+                "input_format": input_format,
                 "dataset_name": dataset_name,
                 "datadoctor_run_id": datadoctor_run_id or "",
                 # Pulled straight from settings["pipeline"] â€” the notebook reads these
@@ -196,7 +209,7 @@ def submit_job_run(source_path: str, dataset_name: str, notebook_path: str = DEF
                 "silver_table": pipeline.get("silver_table", "silver"),
                 "gold_table": pipeline.get("gold_table", "gold"),
                 "batch_size": str(pipeline.get("batch_size", 50000)),
-                "optimize_after_load": str(pipeline.get("optimize_after_load", True)),
+                "optimize_after_load": str(optimize_enabled),
                 "vacuum_after_load": str(pipeline.get("vacuum_after_load", False)),
             },
         },
@@ -204,7 +217,24 @@ def submit_job_run(source_path: str, dataset_name: str, notebook_path: str = DEF
     if cluster_spec:
         task["new_cluster"] = cluster_spec  # only for paid workspaces that want a classic cluster
 
-    payload = {"run_name": f"DataDoctorAI - {dataset_name}", "tasks": [task]}
+    # Reuse the DataDoctorAI run ID across retries so Databricks
+    # cannot accidentally launch duplicate jobs after a request timeout.
+    idempotency_token = (
+        str(datadoctor_run_id).strip()
+        if datadoctor_run_id is not None
+        else ""
+    )
+    if not idempotency_token:
+        idempotency_token = f"ddai-{time.time_ns()}"
+
+    if len(idempotency_token) > 64:
+        raise ValueError("Databricks idempotency token must not exceed 64 characters.")
+
+    payload = {
+        "run_name": f"DataDoctorAI - {dataset_name}",
+        "idempotency_token": idempotency_token,
+        "tasks": [task],
+    }
     url = f"{_base_url(db_cfg)}/api/2.0/jobs/runs/submit"
 
     def _do():

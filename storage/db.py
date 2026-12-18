@@ -33,14 +33,24 @@ def _conn():
     return duckdb.connect(str(DB_PATH))
 
 
-def _qualified(layer: str, name: str) -> str:
+def _qualified(layer: str, name: str, run_id: str | None = None) -> str:
     assert layer in VALID_LAYERS, f"invalid layer {layer}"
     safe_name = "".join(c if c.isalnum() or c == "_" else "_" for c in name)
+
+    if run_id:
+        safe_run_id = "".join(
+            c if c.isalnum() or c == "_" else "_" for c in str(run_id)
+        )
+        if safe_run_id:
+            return f"{layer}__{safe_name}__run_{safe_run_id}"
+
     return f"{layer}__{safe_name}"
 
 
-def write_table(layer: str, name: str, df: pd.DataFrame) -> str:
-    table = _qualified(layer, name)
+def write_table(
+    layer: str, name: str, df: pd.DataFrame, run_id: str | None = None
+) -> str:
+    table = _qualified(layer, name, run_id)
     con = _conn()
     try:
         con.register("tmp_df", df)
@@ -50,8 +60,10 @@ def write_table(layer: str, name: str, df: pd.DataFrame) -> str:
     return table
 
 
-def read_table(layer: str, name: str) -> pd.DataFrame:
-    table = _qualified(layer, name)
+def read_table(
+    layer: str, name: str, run_id: str | None = None
+) -> pd.DataFrame:
+    table = _qualified(layer, name, run_id)
     con = _conn()
     try:
         return con.execute(f'SELECT * FROM "{table}"').df()
@@ -59,8 +71,10 @@ def read_table(layer: str, name: str) -> pd.DataFrame:
         con.close()
 
 
-def table_exists(layer: str, name: str) -> bool:
-    table = _qualified(layer, name)
+def table_exists(
+    layer: str, name: str, run_id: str | None = None
+) -> bool:
+    table = _qualified(layer, name, run_id)
     con = _conn()
     try:
         res = con.execute(
@@ -78,6 +92,8 @@ def list_tables(layer: str | None = None) -> List[str]:
     finally:
         con.close()
     names = [r[0] for r in rows]
+    # Keep execution-specific tables out of normal dataset listings.
+    names = [n for n in names if "__run_" not in n]
     if layer:
         prefix = f"{layer}__"
         return [n[len(prefix):] for n in names if n.startswith(prefix)]

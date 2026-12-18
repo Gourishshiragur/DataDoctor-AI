@@ -1,4 +1,4 @@
-"""
+﻿"""
 database/history.py
 --------------------
 Lightweight append-only history store for:
@@ -99,6 +99,24 @@ CREATE TABLE IF NOT EXISTS notebook_versions (
     deployed_at REAL,
     deployed_by TEXT
 );
+
+CREATE TABLE IF NOT EXISTS repair_proposals (
+    approval_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    dataset TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    proposal_json TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    decided_at REAL,
+    decided_by TEXT,
+    decision_reason TEXT,
+    executed_at REAL,
+    execution_summary TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_repair_proposals_status
+ON repair_proposals(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_repair_proposals_run
+ON repair_proposals(run_id);
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL,
@@ -237,43 +255,111 @@ def get_backend_events(run_id: Optional[str] = None, limit: int = 200):
 
 
 def reconcile_stale_runs(max_running_seconds: int = 900) -> int:
-    """Close abandoned local runs so historical RUNNING does not mean active forever.
-
-    A run is considered stale when it has remained in RUNNING state longer than
-    the configured execution window without a finished_at timestamp.
-
-    This is intentionally conservative: only old RUNNING records are changed.
-    Recently started runs remain RUNNING.
     """
-    cutoff = time.time() - max_running_seconds
+    Reconcile abandoned LOCAL executions only.
 
+    Databricks executions must be finalized using their authoritative
+    Databricks lifecycle state, never a local Streamlit timeout.
+    Existing execution metadata is preserved.
+    """
+    cutoff = time.time() - max(1, int(max_running_seconds))
     con = _conn()
-    cur = con.execute(
-        """
-        UPDATE runs
-        SET
-            finished_at = ?,
-            status = 'failed',
-            summary = ?
-        WHERE status = 'running'
-          AND finished_at IS NULL
-          AND started_at < ?
-        """,
-        (
-            time.time(),
-            json.dumps({
-                "reason": "stale_run_reconciled",
-                "message": (
-                    "Execution did not report completion within the local "
-                    "runtime reconciliation window."
+    changed = 0
+
+    try:
+        rows = con.execute(
+            """
+            SELECT run_id, summary
+            FROM runs
+            WHERE status = 'running'
+              AND finished_at IS NULL
+              AND started_at < ?
+            """,
+            (cutoff,),
+        ).fetchall()
+
+        for run_id, raw_summary in rows:
+            try:
+                summary = json.loads(raw_summary or "{}")
+            except (TypeError, ValueError):
+                summary = {
+                    "previous_summary_text": str(raw_summary or "")[:2000]
+                }
+
+            if not isinstance(summary, dict):
+                summary = {"previous_summary": summary}
+
+            engine = str(summary.get("engine") or "").lower()
+            backend = str(summary.get("backend") or "").lower()
+            remote_id = str(summary.get("dbx_run_id") or "").strip()
+
+            # Also inspect durable events. Submission workers record the
+            # Databricks identity here, independently of Streamlit state.
+            events = con.execute(
+                """
+                SELECT message FROM events
+                WHERE run_id = ?
+                ORDER BY ts DESC
+                LIMIT 50
+                """,
+                (run_id,),
+            ).fetchall()
+
+            event_text = [
+                str(item[0] or "").lower()
+                for item in events
+            ]
+
+            has_databricks_submission = any(
+                "databricks submission started" in message
+                or "databricks job submitted independently" in message
+                for message in event_text
+            )
+
+            is_databricks = (
+                engine == "databricks"
+                or backend == "databricks"
+                or bool(remote_id)
+                or has_databricks_submission
+            )
+
+            # Do not infer a Databricks failure from a local timeout.
+            if is_databricks:
+                continue
+
+            # Preserve all existing metadata when recording a local timeout.
+            summary["reason"] = "stale_run_reconciled"
+            summary["message"] = (
+                "Local execution did not report completion within the "
+                "reconciliation window. This is not proof of a data failure."
+            )
+            summary["classification"] = "local_execution_timeout"
+            summary["repairable"] = False
+
+            cur = con.execute(
+                """
+                UPDATE runs
+                SET finished_at = ?, status = 'failed', summary = ?
+                WHERE run_id = ?
+                  AND status = 'running'
+                  AND finished_at IS NULL
+                """,
+                (
+                    time.time(),
+                    json.dumps(summary),
+                    run_id,
                 ),
-            }),
-            cutoff,
-        ),
-    )
-    changed = cur.rowcount
-    con.commit()
-    con.close()
+            )
+            changed += cur.rowcount
+
+        con.commit()
+
+    except Exception:
+        con.rollback()
+        raise
+
+    finally:
+        con.close()
 
     return changed
 
@@ -358,7 +444,7 @@ def get_repairs(run_id: Optional[str] = None):
 
 
 # ---------------------------------------------------------------------------
-# Storage Manager metadata — dataset registry, notebook version history, audit log.
+# Storage Manager metadata â€” dataset registry, notebook version history, audit log.
 # Phase 1 of the roadmap: uploads land here first (via storage/manager.py), and
 # everything downstream (Databricks Volume upload, job submission) reads FROM this
 # registry instead of re-serializing an in-memory DataFrame each time. This is what
@@ -460,3 +546,181 @@ def list_audit_log(limit: int = 200) -> list[dict]:
         out.append({"ts": ts, "actor": actor, "action": action, "target": target,
                     "details": json.loads(details) if details else {}})
     return out
+
+# ---------------------------------------------------------------------------
+# Human-approved repair proposals
+# ---------------------------------------------------------------------------
+
+def create_repair_proposal(run_id: str, dataset: str, proposal: dict) -> str:
+    """Persist a repair proposal without changing pipeline data."""
+    approval_id = str(uuid.uuid4())
+    now = time.time()
+    con = _conn()
+    try:
+        con.execute(
+            """
+            INSERT INTO repair_proposals
+            (approval_id, run_id, dataset, status, proposal_json, created_at)
+            VALUES (?, ?, ?, 'pending', ?, ?)
+            """,
+            (approval_id, run_id, dataset, json.dumps(proposal or {}, default=str), now),
+        )
+        con.execute(
+            """
+            INSERT INTO audit_log (ts, actor, action, target, details)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (now, "system", "repair_proposed", approval_id,
+             json.dumps({"run_id": run_id, "dataset": dataset})),
+        )
+        con.commit()
+        return approval_id
+    finally:
+        con.close()
+
+
+def get_repair_proposal(approval_id: str) -> Optional[dict]:
+    con = _conn()
+    try:
+        row = con.execute(
+            """
+            SELECT approval_id, run_id, dataset, status, proposal_json,
+                   created_at, decided_at, decided_by, decision_reason,
+                   executed_at, execution_summary
+            FROM repair_proposals WHERE approval_id=?
+            """,
+            (approval_id,),
+        ).fetchone()
+        if not row:
+            return None
+        result = dict(zip(
+            ["approval_id", "run_id", "dataset", "status", "proposal_json",
+             "created_at", "decided_at", "decided_by", "decision_reason",
+             "executed_at", "execution_summary"],
+            row,
+        ))
+        result["proposal"] = json.loads(result["proposal_json"])
+        del result["proposal_json"]
+        if result["execution_summary"]:
+            result["execution_summary"] = json.loads(result["execution_summary"])
+        return result
+    finally:
+        con.close()
+
+
+def list_repair_proposals(status: Optional[str] = None, run_id: Optional[str] = None,
+                          limit: int = 100) -> list[dict]:
+    clauses = []
+    params = []
+    if status:
+        clauses.append("status=?")
+        params.append(status)
+    if run_id:
+        clauses.append("run_id=?")
+        params.append(run_id)
+
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(max(1, min(int(limit), 500)))
+
+    con = _conn()
+    try:
+        rows = con.execute(
+            """
+            SELECT approval_id, run_id, dataset, status, proposal_json,
+                   created_at, decided_at, decided_by, decision_reason,
+                   executed_at, execution_summary
+            FROM repair_proposals
+            """ + where + " ORDER BY created_at DESC LIMIT ?",
+            params,
+        ).fetchall()
+
+        output = []
+        for row in rows:
+            item = dict(zip(
+                ["approval_id", "run_id", "dataset", "status", "proposal_json",
+                 "created_at", "decided_at", "decided_by", "decision_reason",
+                 "executed_at", "execution_summary"],
+                row,
+            ))
+            item["proposal"] = json.loads(item.pop("proposal_json"))
+            if item["execution_summary"]:
+                item["execution_summary"] = json.loads(item["execution_summary"])
+            output.append(item)
+        return output
+    finally:
+        con.close()
+
+
+def decide_repair_proposal(approval_id: str, decision: str, decided_by: str,
+                           reason: str = "") -> bool:
+    """Approve or reject a pending proposal exactly once."""
+    decision = str(decision).strip().lower()
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("Decision must be 'approved' or 'rejected'.")
+
+    actor = str(decided_by or "").strip()
+    if not actor:
+        raise ValueError("A decision-maker identity is required.")
+
+    now = time.time()
+    con = _conn()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        cursor = con.execute(
+            """
+            UPDATE repair_proposals
+            SET status=?, decided_at=?, decided_by=?, decision_reason=?
+            WHERE approval_id=? AND status='pending'
+            """,
+            (decision, now, actor, str(reason or ""), approval_id),
+        )
+        if cursor.rowcount == 1:
+            con.execute(
+                """
+                INSERT INTO audit_log (ts, actor, action, target, details)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (now, actor, "repair_" + decision, approval_id,
+                 json.dumps({"reason": str(reason or "")})),
+            )
+        con.commit()
+        return cursor.rowcount == 1
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def finish_repair_proposal(approval_id: str, success: bool,
+                           execution_summary: Optional[dict] = None) -> bool:
+    """Record execution only for an approved proposal."""
+    status = "executed" if success else "failed"
+    now = time.time()
+    con = _conn()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        cursor = con.execute(
+            """
+            UPDATE repair_proposals
+            SET status=?, executed_at=?, execution_summary=?
+            WHERE approval_id=? AND status='approved'
+            """,
+            (status, now, json.dumps(execution_summary or {}, default=str), approval_id),
+        )
+        if cursor.rowcount == 1:
+            con.execute(
+                """
+                INSERT INTO audit_log (ts, actor, action, target, details)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (now, "system", "repair_" + status, approval_id,
+                 json.dumps(execution_summary or {}, default=str)),
+            )
+        con.commit()
+        return cursor.rowcount == 1
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()

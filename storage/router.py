@@ -22,6 +22,7 @@ not just which mode was selected in Settings.
 from __future__ import annotations
 
 import concurrent.futures
+import json
 import time
 from typing import List, Optional
 
@@ -57,6 +58,65 @@ _last_status = {
     "fallback": False,
     "reason": "",
 }
+
+
+def _resolve_run_backend(run_id: Optional[str]) -> Optional[str]:
+    """
+    Resolve the backend already assigned to a pipeline execution.
+
+    This makes storage routing consistent across Bronze, Silver and Gold.
+    Legacy runs without an explicit assignment retain their existing
+    routing behavior.
+    """
+    if not run_id:
+        return None
+
+    try:
+        from database import history
+
+        record = history.get_run(str(run_id))
+        if not record:
+            return None
+
+        raw = record.get("summary") or {}
+
+        if isinstance(raw, str):
+            raw = json.loads(raw or "{}")
+
+        if not isinstance(raw, dict):
+            return None
+
+        selected = str(
+            raw.get("storage_backend")
+            or raw.get("actual_backend")
+            or ""
+        ).strip().lower()
+
+        if selected in {"databricks", "duckdb"}:
+            return selected
+
+        backend = str(raw.get("backend") or "").lower()
+        engine = str(raw.get("engine") or "").lower()
+
+        if backend in {"databricks", "duckdb"}:
+            return backend
+
+        if engine in {"local_pandas", "local_micro_batch"}:
+            return "duckdb"
+
+        if engine == "databricks":
+            return "databricks"
+
+    except Exception:
+        # Do not invent a backend when history cannot be read.
+        return None
+
+    return None
+
+
+def get_run_backend(run_id: str) -> Optional[str]:
+    """Return the persisted backend assignment for a pipeline run."""
+    return _resolve_run_backend(run_id)
 
 
 def get_last_status() -> dict:
@@ -103,13 +163,128 @@ def _databricks_backend():
     return db_backend
 
 
-def _dispatch(op_name: str, layer: str, table_name: str, run_id: Optional[str], *args, **kwargs):
+def _invoke_backend(
+    backend, op_name, args, kwargs, mode=None, run_id=None
+):
+    """Invoke a backend with execution identity and supported mode metadata."""
+    call_kwargs = dict(kwargs)
+
+    if run_id and op_name in {"write_table", "read_table", "table_exists"}:
+        call_kwargs["run_id"] = run_id
+
+    # DuckDB is local and does not accept a mode argument.
+    if mode is not None and backend is not duckdb_backend:
+        call_kwargs["mode"] = mode
+
+    return getattr(backend, op_name)(*args, **call_kwargs)
+
+
+def _dispatch(
+    op_name: str,
+    layer: str,
+    table_name: str,
+    run_id: Optional[str],
+    *args,
+    mode: Optional[str] = None,
+    backend: Optional[str] = None,
+    **kwargs,
+):
     """Runs `op_name` (write_table/read_table/table_exists/list_tables/run_sql) against
     the current mode's Databricks workspace if configured, catching any failure and
     falling back to DuckDB."""
     settings = load_settings()
-    mode = current_mode(settings)
+    mode = str(mode or current_mode(settings)).strip().lower()
+
+    if mode not in {"demo", "enterprise"}:
+        raise ValueError(f"Unsupported storage mode: {mode}")
+
     configured = is_databricks_configured(settings, mode)
+
+    # An explicit backend or a persisted run assignment takes precedence
+    # over automatic backend selection.
+    pinned_backend = (
+        str(backend).strip().lower()
+        if backend
+        else _resolve_run_backend(run_id)
+    )
+
+    if pinned_backend not in {None, "databricks", "duckdb"}:
+        raise ValueError(f"Unsupported pinned backend: {pinned_backend}")
+
+    if pinned_backend == "duckdb":
+        result = _invoke_backend(
+            duckdb_backend,
+            op_name,
+            args,
+            kwargs,
+            run_id=run_id,
+        )
+        _log(
+            mode,
+            run_id,
+            layer,
+            table_name,
+            "duckdb",
+            "duckdb",
+            False,
+            "Run-level backend assignment: DuckDB",
+        )
+        return result
+
+    if pinned_backend == "databricks":
+        if not configured:
+            reason = (
+                f"Run {run_id} is pinned to Databricks, "
+                f"but Databricks is not configured for {mode} mode."
+            )
+            _log(
+                mode, run_id, layer, table_name,
+                "databricks", "unavailable", False, reason
+            )
+            raise RuntimeError(reason)
+
+        try:
+            backend_obj = _databricks_backend()
+            future = _executor.submit(
+                _invoke_backend,
+                backend_obj,
+                op_name,
+                args,
+                kwargs,
+                mode,
+                run_id,
+            )
+            result = future.result(timeout=DATABRICKS_TIMEOUT_SECONDS)
+
+        except Exception as exc:
+            reason = (
+                f"Pinned Databricks operation failed: "
+                f"{type(exc).__name__}"
+            )
+
+            if isinstance(exc, concurrent.futures.TimeoutError):
+                _circuit_open_until[mode] = (
+                    time.time() + CIRCUIT_COOLDOWN_SECONDS
+                )
+                _circuit_last_reason[mode] = reason
+
+            _log(
+                mode, run_id, layer, table_name,
+                "databricks", "unconfirmed", False, reason
+            )
+
+            # Never silently write this same run into DuckDB.
+            raise RuntimeError(
+                f"Run {run_id} is pinned to Databricks. "
+                f"No cross-engine fallback was performed. {reason}"
+            ) from exc
+
+        _log(
+            mode, run_id, layer, table_name,
+            "databricks", "databricks", False,
+            "Run-level backend assignment: Databricks"
+        )
+        return result
 
     if configured:
         now = time.time()
@@ -117,12 +292,12 @@ def _dispatch(op_name: str, layer: str, table_name: str, run_id: Optional[str], 
             remaining = round(_circuit_open_until[mode] - now)
             reason = (f"skipped — {mode} Databricks marked unavailable, cooling down for "
                       f"{remaining}s more (last failure: {_circuit_last_reason[mode]})")
-            result = getattr(duckdb_backend, op_name)(*args, **kwargs)
+            result = _invoke_backend(duckdb_backend, op_name, args, kwargs, run_id=run_id)
             _log(mode, run_id, layer, table_name, "databricks", "duckdb", True, reason)
             return result
         try:
             backend = _databricks_backend()
-            future = _executor.submit(getattr(backend, op_name), *args, mode=mode, **kwargs)
+            future = _executor.submit(_invoke_backend, backend, op_name, args, kwargs, mode, run_id)
             result = future.result(timeout=DATABRICKS_TIMEOUT_SECONDS)
             _log(mode, run_id, layer, table_name, "databricks", "databricks", False, "")
             return result
@@ -133,7 +308,7 @@ def _dispatch(op_name: str, layer: str, table_name: str, run_id: Optional[str], 
                       f"({mode} cluster/warehouse likely asleep or unreachable)")
             _circuit_open_until[mode] = time.time() + CIRCUIT_COOLDOWN_SECONDS
             _circuit_last_reason[mode] = reason
-            result = getattr(duckdb_backend, op_name)(*args, **kwargs)
+            result = _invoke_backend(duckdb_backend, op_name, args, kwargs, run_id=run_id)
             _log(mode, run_id, layer, table_name, "databricks", "duckdb", True, reason)
             return result
         except Exception as e:  # noqa: BLE001 — deliberately broad: any Databricks
@@ -142,31 +317,72 @@ def _dispatch(op_name: str, layer: str, table_name: str, run_id: Optional[str], 
             reason = f"{type(e).__name__}: {e}"
             _circuit_open_until[mode] = time.time() + CIRCUIT_COOLDOWN_SECONDS
             _circuit_last_reason[mode] = reason
-            result = getattr(duckdb_backend, op_name)(*args, **kwargs)
+            result = _invoke_backend(duckdb_backend, op_name, args, kwargs, run_id=run_id)
             _log(mode, run_id, layer, table_name, "databricks", "duckdb", True, reason)
             return result
     else:
-        result = getattr(duckdb_backend, op_name)(*args, **kwargs)
+        result = _invoke_backend(duckdb_backend, op_name, args, kwargs, run_id=run_id)
         reason = f"Databricks not configured for {mode.title()} Mode — check Settings."
         _log(mode, run_id, layer, table_name, "duckdb", "duckdb", False, reason)
         return result
 
 
-def write_table(layer: str, name: str, df: pd.DataFrame, run_id: Optional[str] = None) -> str:
-    return _dispatch("write_table", layer, name, run_id, layer, name, df)
+def write_table(
+    layer: str,
+    name: str,
+    df: pd.DataFrame,
+    run_id: Optional[str] = None,
+    mode: Optional[str] = None,
+    backend: Optional[str] = None,
+) -> str:
+    return _dispatch(
+        "write_table",
+        layer,
+        name,
+        run_id,
+        layer,
+        name,
+        df,
+        mode=mode,
+        backend=backend,
+    )
 
 
-def read_table(layer: str, name: str, run_id: Optional[str] = None) -> pd.DataFrame:
-    return _dispatch("read_table", layer, name, run_id, layer, name)
+def read_table(
+    layer: str,
+    name: str,
+    run_id: Optional[str] = None,
+    mode: Optional[str] = None,
+) -> pd.DataFrame:
+    return _dispatch(
+        "read_table", layer, name, run_id, layer, name, mode=mode
+    )
 
 
-def table_exists(layer: str, name: str, run_id: Optional[str] = None) -> bool:
-    return _dispatch("table_exists", layer, name, run_id, layer, name)
+def table_exists(
+    layer: str,
+    name: str,
+    run_id: Optional[str] = None,
+    mode: Optional[str] = None,
+) -> bool:
+    return _dispatch(
+        "table_exists", layer, name, run_id, layer, name, mode=mode
+    )
 
 
-def list_tables(layer: str | None = None, run_id: Optional[str] = None) -> List[str]:
-    return _dispatch("list_tables", layer or "*", "*", run_id, layer)
+def list_tables(
+    layer: str | None = None,
+    run_id: Optional[str] = None,
+    mode: Optional[str] = None,
+) -> List[str]:
+    return _dispatch(
+        "list_tables", layer or "*", "*", run_id, layer, mode=mode
+    )
 
 
-def run_sql(query: str, run_id: Optional[str] = None) -> pd.DataFrame:
-    return _dispatch("run_sql", "*", "*", run_id, query)
+def run_sql(
+    query: str,
+    run_id: Optional[str] = None,
+    mode: Optional[str] = None,
+) -> pd.DataFrame:
+    return _dispatch("run_sql", "*", "*", run_id, query, mode=mode)

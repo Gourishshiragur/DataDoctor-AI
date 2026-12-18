@@ -13,6 +13,8 @@ when a provider is configured (falls back to a canned rationale otherwise — ne
 """
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 
 from ai import prompt_library
@@ -129,3 +131,83 @@ def repair(df: pd.DataFrame, explain: bool = True) -> tuple[pd.DataFrame, list[d
         })
 
     return repaired, actions
+
+
+def _dataframe_fingerprint(df: pd.DataFrame) -> str:
+    """Identify the exact source data and schema used for a repair preview."""
+    digest = hashlib.sha256()
+    digest.update(str(list(df.columns)).encode("utf-8"))
+    digest.update(str([str(dtype) for dtype in df.dtypes]).encode("utf-8"))
+    digest.update(pd.util.hash_pandas_object(df, index=True).values.tobytes())
+    return digest.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Human approval workflow
+# ---------------------------------------------------------------------------
+
+def preview_repair(df: pd.DataFrame) -> tuple[pd.DataFrame, list[dict], dict]:
+    """Calculate proposed repairs without modifying the source DataFrame."""
+    candidate, actions = repair(df, explain=False)
+    fingerprint = _dataframe_fingerprint(df)
+    for action in actions:
+        action["_source_fingerprint"] = fingerprint
+
+    high_risk = ("negative", "outlier")
+    for action in actions:
+        issue = action.get("issue", "").lower()
+        if any(term in issue for term in high_risk):
+            action["risk"] = "high"
+        elif "null" in issue or "duplicate" in issue:
+            action["risk"] = "medium"
+        else:
+            action["risk"] = "low"
+
+    summary = {
+        "proposed_actions": len(actions),
+        "total_rows_affected": sum(
+            int(action.get("rows_affected", 0)) for action in actions
+        ),
+        "risk_levels": {
+            level: sum(1 for action in actions if action.get("risk") == level)
+            for level in ("high", "medium", "low")
+        },
+        "source_modified": False,
+    }
+
+    return candidate, actions, summary
+
+
+def apply_approved_repair(
+    df: pd.DataFrame,
+    approved_actions: list[dict],
+    explain: bool = False,
+) -> tuple[pd.DataFrame, list[dict]]:
+    """Apply repairs only when the current proposal matches the approved proposal."""
+    if not isinstance(approved_actions, list) or not approved_actions:
+        raise ValueError("No approved repair actions were supplied.")
+
+    candidate, current_actions = repair(df, explain=explain)
+    fingerprint = _dataframe_fingerprint(df)
+    for action in current_actions:
+        action["_source_fingerprint"] = fingerprint
+
+    def signature(actions):
+        return sorted(
+            (
+                str(a.get("column_name")),
+                str(a.get("issue")),
+                str(a.get("action")),
+                int(a.get("rows_affected", 0)),
+                str(a.get("_source_fingerprint", "")),
+            )
+            for a in actions
+        )
+
+    if signature(current_actions) != signature(approved_actions):
+        raise ValueError(
+            "Repair proposal no longer matches the approved version. "
+            "Generate a new preview and request approval again."
+        )
+
+    return candidate, current_actions

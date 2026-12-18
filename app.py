@@ -11,9 +11,130 @@ import streamlit as st
 import textwrap
 
 from config.demo import DEMO_MODE_NOTICE
-from config.settings import current_mode, get_feature_flags, load_settings
+from config.settings import current_mode, get_feature_flags, load_settings, save_settings
 from storage.router import describe_configuration
-from ui import About, BusinessAI, Dashboard, Monitor, PipelineStudio, Replay, Settings
+from ui import About, BusinessAI, Dashboard, Monitor, PipelineStudio, Replay, Settings, live_status_server
+
+
+def _inject_global_theme(theme="dark"):
+    light = str(theme).lower() == "light"
+
+    if light:
+        bg, surface, text, muted = "#F4F7FB", "#FFFFFF", "#172033", "#5B667A"
+        border, accent = "#D9E2EF", "#2563EB"
+        success, warning, danger, ai = "#15803D", "#A16207", "#B91C1C", "#7E22CE"
+    else:
+        bg, surface, text, muted = "#0B1220", "#111C2E", "#E5EDF7", "#9AAAC0"
+        border, accent = "#29394F", "#60A5FA"
+        success, warning, danger, ai = "#22C55E", "#F59E0B", "#F87171", "#C084FC"
+
+    css = """
+    :root {
+        color-scheme: __SCHEME__;
+        --dd-bg: __BG__;
+        --dd-surface: __SURFACE__;
+        --dd-text: __TEXT__;
+        --dd-muted: __MUTED__;
+        --dd-border: __BORDER__;
+        --dd-accent: __ACCENT__;
+        --dd-success: __SUCCESS__;
+        --dd-warning: __WARNING__;
+        --dd-danger: __DANGER__;
+        --dd-ai: __AI__;
+    }
+
+    .stApp, [data-testid="stAppViewContainer"] {
+        background: var(--dd-bg) !important;
+        color: var(--dd-text) !important;
+        font-family: "Segoe UI", sans-serif;
+    }
+
+    [data-testid="stSidebar"] {
+        background: var(--dd-surface) !important;
+        border-right: 1px solid var(--dd-border);
+    }
+
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
+        color: var(--dd-text) !important;
+        font-family: "Segoe UI", sans-serif !important;
+        font-weight: 750 !important;
+    }
+
+    .stApp p, .stApp label, .stApp li {
+        color: var(--dd-text);
+    }
+
+    [data-testid="stCaptionContainer"] {
+        color: var(--dd-muted) !important;
+    }
+
+    [data-testid="stMetric"] {
+        background: var(--dd-surface);
+        border: 1px solid var(--dd-border);
+        border-radius: 14px;
+        padding: 14px;
+    }
+
+    [data-testid="stMetricLabel"] { color: var(--dd-muted) !important; }
+    [data-testid="stMetricValue"] { color: var(--dd-text) !important; }
+
+    [data-testid="stExpander"] {
+        background: var(--dd-surface);
+        border: 1px solid var(--dd-border);
+        border-radius: 12px;
+    }
+
+    .stTextInput input, .stTextArea textarea,
+    [data-baseweb="select"] > div {
+        background: var(--dd-surface) !important;
+        color: var(--dd-text) !important;
+        border-color: var(--dd-border) !important;
+    }
+
+    .dd-status-success { color: var(--dd-success) !important; }
+    .dd-status-warning { color: var(--dd-warning) !important; }
+    .dd-status-danger { color: var(--dd-danger) !important; }
+    .dd-status-ai { color: var(--dd-ai) !important; }
+
+    __LIGHT_OVERRIDES__
+    """
+
+    overrides = ""
+    if light:
+        overrides = """
+        .dd-hero, .dd-kpi, .dd-panel, .flow, .flow-node {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
+        .dd-title, .dd-section, .dd-panel-title, .flow-name {
+            color: #172033 !important;
+        }
+        .dd-subtitle, .dd-kpi-label, .dd-kpi-meta, .flow-count {
+            color: #5B667A !important;
+        }
+        """
+
+    values = {
+        "__SCHEME__": "light" if light else "dark",
+        "__BG__": bg,
+        "__SURFACE__": surface,
+        "__TEXT__": text,
+        "__MUTED__": muted,
+        "__BORDER__": border,
+        "__ACCENT__": accent,
+        "__SUCCESS__": success,
+        "__WARNING__": warning,
+        "__DANGER__": danger,
+        "__AI__": ai,
+        "__LIGHT_OVERRIDES__": overrides,
+    }
+
+    for key, value in values.items():
+        css = css.replace(key, value)
+
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+
 
 st.set_page_config(
     page_title="DataDoctorAI",
@@ -21,6 +142,9 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+# Start the browser-side live pipeline status server once.
+live_status_server.start()
 
 # ---- Shared session state ----
 if "active_dataset" not in st.session_state:
@@ -38,6 +162,10 @@ settings = load_settings()
 mode = current_mode(settings)
 features = get_feature_flags(settings)
 
+appearance = settings.setdefault("appearance", {"theme": "dark"})
+theme = str(appearance.get("theme", "dark")).lower()
+_inject_global_theme(theme)
+
 all_pages = [
     ("dashboard", st.Page(Dashboard.render, title="Dashboard", icon="📊", url_path="dashboard")),
     ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon="🧪", url_path="pipeline-studio")),
@@ -52,6 +180,27 @@ all_pages = [
 pages = [page for flag, page in all_pages if flag is None or features.get(flag, True)]
 
 with st.sidebar:
+
+    st.markdown("### Appearance")
+
+    dark_enabled = st.toggle(
+        "Dark Mode",
+        value=(theme != "light"),
+        key="dd_sidebar_theme_toggle",
+        help="Switch between dark and light appearance across all pages.",
+    )
+
+    selected_theme = "dark" if dark_enabled else "light"
+
+    if selected_theme != theme:
+        settings["appearance"]["theme"] = selected_theme
+        save_settings(settings)
+        st.rerun()
+
+    st.caption("Application theme")
+    st.divider()
+
+
     st.markdown("## 🩺 DataDoctorAI")
 
     mode_label = "ENTERPRISE" if mode == "enterprise" else "DEMO"

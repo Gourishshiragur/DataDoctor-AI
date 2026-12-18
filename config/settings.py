@@ -1,4 +1,4 @@
-"""
+﻿"""
 config/settings.py
 -------------------
 Central settings loader/saver for DataDoctorAI.
@@ -7,7 +7,7 @@ Design goals:
 - Users enter keys ONCE via the Settings page (ui/Settings.py).
 - Settings persist to a local JSON file (database/app_settings.json) so they survive restarts.
 - Environment variables (.env) act as the initial defaults / fallback for headless deployments.
-- Nothing here requires any external service — the app works fully in Demo Mode with an
+- Nothing here requires any external service â€” the app works fully in Demo Mode with an
   empty settings file.
 """
 from __future__ import annotations
@@ -94,7 +94,7 @@ _DBX_CATALOG = _streamlit_secret("DATABRICKS_CATALOG", "main")
 _DBX_SCHEMA = _streamlit_secret("DATABRICKS_SCHEMA", "default")
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "mode": "demo",  # "demo" or "enterprise" — user-pinned toggle in Settings
+    "mode": "demo",  # "demo" or "enterprise" â€” user-pinned toggle in Settings
     "databricks": {
         # Separate credential slots: Demo Mode is meant to run against YOUR OWN
         # Databricks Free Edition workspace (zero cost); Enterprise Mode is meant to
@@ -119,7 +119,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     },
     "pipeline": {
         # Consumed by the native Databricks Job path (dbx_enterprise/jobs.py + the
-        # notebook) — table names, retry behavior, and Delta housekeeping for the
+        # notebook) â€” table names, retry behavior, and Delta housekeeping for the
         # Spark execution path, as opposed to the in-app pandas pipeline above it.
         "bronze_table": "bronze", "silver_table": "silver", "gold_table": "gold",
         "batch_size": 50000,
@@ -140,10 +140,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
             "mode": "auto",
             "demo_provider": "",
             "enterprise_provider": "",
+            # Paid cloud models are opt-in, even in Enterprise mode.
+            "allow_paid_fallback": False,
         },
         "ollama": {
             "url": os.getenv("OLLAMA_URL", "http://localhost:11434"),
-            "model": os.getenv("OLLAMA_MODEL", "llama3.1"),
+            "model": os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
         },
         "gemini": {
             "api_key": os.getenv("GEMINI_API_KEY", ""),
@@ -168,13 +170,25 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
             "model": os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6"),
         },
         "rag": {"top_k": 5},
+        "agentic": {
+            "max_tool_calls": 5,
+            "max_plan_steps": 4,
+            "max_followup_steps": 1,
+            "enable_model_followup": True,
+            "ollama_timeout_seconds": 240,
+            "ollama_context_tokens": 2048,
+            "planner_output_tokens": 180,
+            "followup_output_tokens": 120,
+            "synthesis_output_tokens": 240,
+            "max_evidence_chars": 4200,
+        },
     },
     "monitoring": {
         "history_days": 30,   # Monitor page only shows runs/backend events within this window
         "audit_logging": True,  # when True, backend/run events also record fuller detail
     },
     "features": {
-        # Page-level visibility toggles for app.py's nav — lets an operator trim the
+        # Page-level visibility toggles for app.py's nav â€” lets an operator trim the
         # app down (e.g. hide Business AI if no AI keys are meant to be used at all).
         "pipeline_builder": True,
         "business_ai": True,
@@ -259,10 +273,9 @@ def is_databricks_configured(settings: Dict[str, Any], mode: Optional[str] = Non
 def configured_providers(settings: Dict[str, Any], mode: Optional[str] = None) -> list[str]:
     """Return providers that have enough config to be usable, in priority order.
 
-    Mode-aware: Demo Mode is restricted to providers with a genuine no-cost tier
-    (Ollama, Gemini, OpenRouter) even if paid keys happen to be saved in Settings —
-    those only activate once the user switches to Enterprise Mode. Mirrors the same
-    free-by-default / paid-when-enterprise split as the storage layer.
+    Ollama, Gemini and OpenRouter are available as the default free-first chain.
+    Paid providers additionally require Enterprise mode AND an explicit
+    ai.routing.allow_paid_fallback=True setting.
     """
     if mode is None:
         mode = current_mode(settings)
@@ -274,7 +287,8 @@ def configured_providers(settings: Dict[str, Any], mode: Optional[str] = None) -
         out.append("gemini")
     if ai.get("openrouter", {}).get("api_key"):
         out.append("openrouter")
-    if mode == "enterprise":
+    routing = ai.get("routing", {})
+    if mode == "enterprise" and routing.get("allow_paid_fallback", False):
         if ai.get("openai", {}).get("api_key"):
             out.append("openai")
         az = ai.get("azure_openai", {})
@@ -283,9 +297,8 @@ def configured_providers(settings: Dict[str, Any], mode: Optional[str] = None) -
         if ai.get("claude", {}).get("api_key"):
             out.append("claude")
     else:
-        out = [p for p in out if p in FREE_TIER_AI_PROVIDERS]  # safety net
+        out = [p for p in out if p in FREE_TIER_AI_PROVIDERS]  # safe by default
 
-    routing = ai.get("routing", {})
     if routing.get("mode") == "manual":
         forced = routing.get("enterprise_provider" if mode == "enterprise" else "demo_provider")
         if forced and forced in out:

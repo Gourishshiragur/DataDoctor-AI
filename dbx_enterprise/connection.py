@@ -20,6 +20,7 @@ Requires `databricks-sql-connector` (see requirements.txt — commented out by d
 since Demo Mode doesn't strictly need it if you're using local DuckDB). Import is done
 lazily so the whole app still runs fine without the package installed.
 """
+
 from __future__ import annotations
 
 from typing import List, Optional
@@ -30,28 +31,21 @@ from config.settings import current_mode, get_databricks_config, load_settings
 
 
 def _get_connection(mode=None):
-    print(">>> INSIDE _get_connection <<<")
-    import importlib.metadata
+    """
+    Create a secure Databricks SQL connection.
 
-    print(
-    "Connector:",
-    importlib.metadata.version("databricks-sql-connector")
-)
+    Credentials are loaded from application settings.
+    Never print or log access tokens.
+    """
     from databricks import sql
 
     settings = load_settings()
     mode = mode or current_mode(settings)
     cfg = get_databricks_config(settings, mode)
 
-    print("=" * 80)
-    print(cfg)
-    print("=" * 80)
-
     raw_host = str(cfg.get("workspace_url", "")).strip()
-
-    # Defensive normalization for Streamlit secrets / pasted values.
-    # Accept https://host, host, and accidental leading "$".
     raw_host = raw_host.lstrip("$").strip()
+
     if raw_host.startswith("https://"):
         server_hostname = raw_host[len("https://"):]
     elif raw_host.startswith("http://"):
@@ -62,42 +56,67 @@ def _get_connection(mode=None):
     server_hostname = server_hostname.rstrip("/").strip()
 
     if not server_hostname:
-        raise ValueError("Databricks workspace host is empty.")
+        raise ValueError("Databricks workspace host is not configured.")
 
     if not cfg.get("token"):
-        raise ValueError("Databricks access token is empty.")
+        raise ValueError("Databricks access token is not configured.")
 
     if not cfg.get("http_path"):
-        raise ValueError("Databricks HTTP path is empty.")
+        raise ValueError("Databricks SQL HTTP path is not configured.")
 
-    print("Databricks server hostname configured:", bool(server_hostname))
-    print("Databricks HTTP path configured:", bool(cfg.get("http_path")))
-    print("Databricks token configured:", bool(cfg.get("token")))
-
-    conn = sql.connect(
+    return sql.connect(
         server_hostname=server_hostname,
         http_path=cfg["http_path"],
         access_token=cfg["token"],
     )
 
-    print("CONNECTED SUCCESSFULLY")
 
-    return conn
-
-def _qualified(layer: str, name: str, mode: Optional[str] = None) -> str:
+def _qualified(
+    layer: str,
+    name: str,
+    mode: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> str:
     settings = load_settings()
     mode = mode or current_mode(settings)
     cfg = get_databricks_config(settings, mode)
-    catalog, schema = cfg.get("catalog", "main"), cfg.get("schema", "default")
-    safe_name = "".join(c if c.isalnum() or c == "_" else "_" for c in name)
-    return f"{catalog}.{schema}.{layer}__{safe_name}"
+    catalog = cfg.get("catalog", "main")
+    schema = cfg.get("schema", "default")
+
+    def safe_identifier(value):
+        cleaned = "".join(
+            ch if ch.isalnum() or ch == "_" else "_"
+            for ch in str(value or "")
+        ).strip("_")
+
+        if not cleaned:
+            raise ValueError("Empty table identifier.")
+
+        if cleaned[0].isdigit():
+            cleaned = "t_" + cleaned
+
+        return cleaned
+
+    safe_layer = safe_identifier(layer)
+    safe_name = safe_identifier(name)
+
+    if run_id:
+        safe_name = f"{safe_name}__run_{safe_identifier(run_id)}"
+
+    return f"{catalog}.{schema}.{safe_layer}__{safe_name}"
 
 
-def write_table(layer: str, name: str, df: pd.DataFrame, mode: Optional[str] = None) -> str:
+def write_table(
+    layer: str,
+    name: str,
+    df: pd.DataFrame,
+    mode: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> str:
     """Writes via a staging approach: creates table from an inline VALUES statement.
     For large data, prefer the native Databricks Job path (see dbx_enterprise/jobs.py)
     which uses a proper Spark DataFrame writer instead."""
-    table = _qualified(layer, name, mode)
+    table = _qualified(layer, name, mode, run_id)
     conn = _get_connection(mode)
     try:
         cur = conn.cursor()
@@ -106,7 +125,12 @@ def write_table(layer: str, name: str, df: pd.DataFrame, mode: Optional[str] = N
         cur.execute(f"TRUNCATE TABLE {table}")
         if len(df) > 0:
             values = ",".join(
-                "(" + ",".join("NULL" if pd.isna(v) else "'" + str(v).replace("'", "''") + "'" for v in row) + ")"
+                "("
+                + ",".join(
+                    "NULL" if pd.isna(v) else "'" + str(v).replace("'", "''") + "'"
+                    for v in row
+                )
+                + ")"
                 for row in df.itertuples(index=False)
             )
             cur.execute(f"INSERT INTO {table} VALUES {values}")
@@ -116,8 +140,13 @@ def write_table(layer: str, name: str, df: pd.DataFrame, mode: Optional[str] = N
     return table
 
 
-def read_table(layer: str, name: str, mode: Optional[str] = None) -> pd.DataFrame:
-    table = _qualified(layer, name, mode)
+def read_table(
+    layer: str,
+    name: str,
+    mode: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> pd.DataFrame:
+    table = _qualified(layer, name, mode, run_id)
     conn = _get_connection(mode)
     try:
         cur = conn.cursor()
@@ -130,8 +159,13 @@ def read_table(layer: str, name: str, mode: Optional[str] = None) -> pd.DataFram
         conn.close()
 
 
-def table_exists(layer: str, name: str, mode: Optional[str] = None) -> bool:
-    table = _qualified(layer, name, mode)
+def table_exists(
+    layer: str,
+    name: str,
+    mode: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> bool:
+    table = _qualified(layer, name, mode, run_id)
     conn = _get_connection(mode)
     try:
         cur = conn.cursor()
@@ -154,13 +188,16 @@ def list_tables(layer: Optional[str] = None, mode: Optional[str] = None) -> List
     conn = _get_connection(mode)
     try:
         cur = conn.cursor()
-        cur.execute(f"SHOW TABLES IN {cfg.get('catalog','main')}.{cfg.get('schema','default')}")
+        cur.execute(
+            f"SHOW TABLES IN {cfg.get('catalog','main')}.{cfg.get('schema','default')}"
+        )
         rows = cur.fetchall()
         cur.close()
         names = [r[1] for r in rows]
+        names = [n for n in names if "__run_" not in n]
         if layer:
             prefix = f"{layer}__"
-            return [n[len(prefix):] for n in names if n.startswith(prefix)]
+            return [n[len(prefix) :] for n in names if n.startswith(prefix)]
         return names
     finally:
         conn.close()
@@ -206,4 +243,5 @@ def test_connection(mode: Optional[str] = None) -> tuple[bool, str]:
 
     except Exception as e:
         import traceback
+
         return False, traceback.format_exc()

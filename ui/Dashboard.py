@@ -9,7 +9,7 @@ from config.settings import current_mode, load_settings
 from database import history
 from storage import router as db
 from pipeline import runtime_state
-from ui import live_flow
+from ui import browser_live
 
 # ---------------------------------------------------------------------------
 # Page styling
@@ -486,6 +486,15 @@ def _sync_persistent_databricks_runs():
         )
 
 
+@st.fragment(run_every="2s")
+def _render_live_pipeline():
+    """Synchronize persisted Databricks runs without rebuilding the page."""
+    try:
+        _sync_persistent_databricks_runs()
+    except Exception as exc:
+        print("WARNING: Databricks live sync failed:", repr(exc))
+
+
 def render():
     # Reconcile abandoned local executions before calculating operational KPIs.
     # This prevents historical Streamlit interruptions from appearing forever
@@ -567,52 +576,11 @@ def render():
                 """,
             )
 
-@st.fragment(run_every="2s")
-def _render_live_pipeline():
-    """
-    Refresh ONLY the live pipeline component.
-
-    Databricks state is synchronized in the background fragment and the
-    glass pipeline is redrawn without rerunning the complete Dashboard.
-    """
-    try:
-        _sync_persistent_databricks_runs()
-    except Exception:
-        pass
-
-    try:
-        runs = history.get_runs(limit=100)
-
-        active_runs = [
-            r for r in runs
-            if str(r.get("status") or "").lower() == "running"
-        ]
-
-        latest_run = (
-            active_runs[0]
-            if active_runs
-            else (runs[0] if runs else None)
-        )
-
-        if latest_run:
-            live_run_id = (
-                latest_run.get("run_id")
-                or latest_run.get("id")
-            )
-
-            if live_run_id:
-                st.markdown(
-                    '<div class="dd-section">Live Pipeline Flow</div>',
-                    unsafe_allow_html=True,
-                )
-                live_flow.render(str(live_run_id))
-
-    except Exception:
-        # The live component must never break the rest of Dashboard.
-        pass
-
-
     _render_live_pipeline()
+    browser_live.render(mode=mode, height=430)
+
+    from ui.ingestion_monitor import render_ingestion_monitor
+    render_ingestion_monitor(detailed=False)
 
     # ------------------------------------------------------------------
     # Health + incident
@@ -731,6 +699,7 @@ def _render_live_pipeline():
                 df_view,
                 use_container_width=True,
                 hide_index=True,
+                height="content",
             )
 
     # ------------------------------------------------------------------

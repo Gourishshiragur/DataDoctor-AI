@@ -151,6 +151,7 @@ def render():
 
     settings = load_settings()
 
+    # Global application appearance
     mode_choice = st.radio(
         "App mode", ["Demo", "Enterprise"], horizontal=True,
         index=1 if settings.get("mode") == "enterprise" else 0,

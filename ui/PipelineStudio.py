@@ -22,7 +22,7 @@ from pipeline import runtime_state
 from storage import manager as storage_manager
 from storage import router as storage_router
 from ui._common import dataset_picker, score_color
-from ui import live_flow
+from ui import browser_live
 
 
 def _backend_badge():
@@ -259,21 +259,125 @@ def _submit_job(
 
 
 def _populate_results_from_databricks(dataset_name: str, mode: str, run_id: str):
-    """Read successful native Spark results DIRECTLY from Databricks.
+    """Load exact execution results, including legacy Delta-table snapshots.
 
-    Important: this intentionally bypasses storage.router because the router is
-    designed to fall back to DuckDB. A successfully completed native Databricks
-    Job must never have its result lookup silently redirected to local DuckDB.
+    New notebooks write run-specific tables. Older notebook executions may
+    have written only shared tables, so recover their exact Delta versions
+    using the recorded execution window rather than loading today's data.
     """
     from dbx_enterprise import connection as dbx_connection
 
-    # Native Spark Job writes these tables into the active mode's configured
-    # catalog/schema using the bronze/silver/gold prefixes passed as Job parameters.
-    bronze_tbl = dbx_connection.read_table("bronze", dataset_name, mode=mode)
-    silver_tbl = dbx_connection.read_table("silver", dataset_name, mode=mode)
-    gold_tbl = dbx_connection.read_table("gold", dataset_name, mode=mode)
+    run_record = history.get_run(str(run_id))
+    if not run_record:
+        raise RuntimeError(f"Pipeline history record not found: {run_id}")
 
-    # Durable audit trail: all three layers were served by Databricks.
+    started_at = run_record.get("started_at")
+    finished_at = run_record.get("finished_at")
+
+    if started_at is None or finished_at is None:
+        raise RuntimeError(
+            f"Run {run_id} has no complete execution timestamps."
+        )
+
+    started_at = float(started_at)
+    finished_at = float(finished_at)
+
+    if finished_at < started_at:
+        raise RuntimeError(
+            f"Invalid execution window for run {run_id}."
+        )
+
+    resolutions = {}
+    fallback_layers = []
+
+    def _read_execution_layer(layer: str):
+        # Preferred path: current notebook's execution-specific table.
+        try:
+            result = dbx_connection.read_table(
+                layer, dataset_name, mode=mode, run_id=run_id
+            )
+            resolutions[layer] = "run-specific table"
+            return result
+        except Exception as direct_error:
+            direct_error_text = str(direct_error)[:300]
+
+        # Backward compatibility: older notebooks wrote only shared tables.
+        shared_table = dbx_connection._qualified(
+            layer, dataset_name, mode=mode
+        )
+
+        try:
+            delta_history = dbx_connection.run_sql(
+                f"DESCRIBE HISTORY {shared_table} LIMIT 100"
+            )
+        except Exception as history_error:
+            raise RuntimeError(
+                f"{layer.title()} lookup failed. Run-specific lookup: "
+                f"{direct_error_text}. Delta history lookup: "
+                f"{str(history_error)[:300]}"
+            ) from history_error
+
+        if "version" not in delta_history.columns or "timestamp" not in delta_history.columns:
+            raise RuntimeError(
+                f"Delta history for {shared_table} lacks version/timestamp."
+            )
+
+        matching_versions = []
+
+        for _, row in delta_history.iterrows():
+            timestamp = pd.to_datetime(
+                row.get("timestamp"), utc=True, errors="coerce"
+            )
+
+            if pd.isna(timestamp):
+                continue
+
+            commit_time = timestamp.timestamp()
+
+            if started_at <= commit_time <= finished_at:
+                matching_versions.append({
+                    "version": int(row["version"]),
+                    "timestamp": str(timestamp),
+                    "operation": str(row.get("operation", "")),
+                })
+
+        if len(matching_versions) == 0:
+            raise RuntimeError(
+                f"No {layer} Delta commit for run {run_id} was found "
+                f"between {started_at} and {finished_at}. "
+                f"Run-specific lookup: {direct_error_text}"
+            )
+
+        if len(matching_versions) > 1:
+            versions = [
+                item["version"] for item in matching_versions
+            ]
+            raise RuntimeError(
+                f"Ambiguous historical {layer} results for run {run_id}. "
+                f"Matching Delta versions: {versions}. "
+                "Refusing to display potentially incorrect data."
+            )
+
+        version_info = matching_versions[0]
+        version = version_info["version"]
+
+        result = dbx_connection.run_sql(
+            f"SELECT * FROM {shared_table} VERSION AS OF {version}"
+        )
+
+        resolutions[layer] = (
+            f"historical Delta version {version} "
+            f"({version_info['timestamp']})"
+        )
+        fallback_layers.append(layer)
+
+        return result
+
+    bronze_tbl = _read_execution_layer("bronze")
+    silver_tbl = _read_execution_layer("silver")
+    gold_tbl = _read_execution_layer("gold")
+
+    # Record the actual backend used for each successfully loaded layer.
     for layer in ("bronze", "silver", "gold"):
         history.log_backend_event(
             run_id,
@@ -301,6 +405,14 @@ def _populate_results_from_databricks(dataset_name: str, mode: str, run_id: str)
     }
     st.session_state.last_run_id = run_id
     st.session_state["_dbx_result_dataset"] = dataset_name
+    st.session_state["_dbx_result_resolutions"] = resolutions
+
+    if fallback_layers:
+        st.info(
+            "Recovered historical results using Delta time travel for: "
+            + ", ".join(fallback_layers)
+            + "."
+        )
 
     return {
         "bronze_rows": len(bronze_tbl),
@@ -602,8 +714,8 @@ def _sync_databricks_runtime_state(restored: dict) -> bool:
 def _render_databricks_live_flow(restored: dict) -> None:
     """Render the same stage-wise live UI used by Dashboard."""
     run_id = str(restored.get("run_id") or "")
-    if _sync_databricks_runtime_state(restored):
-        live_flow.render(run_id)
+    _sync_databricks_runtime_state(restored)
+    # Browser animation is mounted outside the polling fragment.
 
 
 def _render_persistent_databricks_status(restored: dict):
@@ -1477,12 +1589,6 @@ def _render_live_databricks_region(dataset_name: str, mode: str):
         ):
             st.session_state["_dbx_completed_restored"] = restored
 
-        if (
-            st.session_state.get("gold_result")
-            and st.session_state.get("_dbx_results_loaded_for") == run_id
-        ):
-            st.divider()
-            _render_results(run_dataset)
 
     return True
 
@@ -1568,6 +1674,9 @@ def render():
     # silently switching the UI back to another domain.
     # ------------------------------------------------------------
     mode = current_mode(load_settings())
+
+    # Keep live monitoring visible even when no dataset is selected.
+    browser_live.render(mode=mode, height=430)
 
     _persisted_active_dataset = None
 
@@ -1677,7 +1786,10 @@ def render():
                 )
             else:
                 run_id = history.new_run(dataset_name)
-                runtime_state.create_run(run_id, dataset_name, mode="demo")
+                history.update_run_summary(
+                    run_id, {"mode": mode, "engine": "local_pandas"}
+                )
+                runtime_state.create_run(run_id, dataset_name, mode=mode)
                 st.session_state.last_run_id = run_id
                 _execute_pipeline(dataset_name, df, run_id, explain_toggle)
 
@@ -1689,7 +1801,7 @@ def render():
 
     result_dataset = st.session_state.get("_dbx_result_dataset")
     if (
-        not has_persistent_dbx_run
+        has_persistent_dbx_run
         and st.session_state.get("gold_result")
         and result_dataset
         and str(result_dataset) == str(dataset_name)
@@ -1702,6 +1814,21 @@ def render():
 
 
 def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain: bool):
+    run_state = runtime_state.get_run(run_id) or {}
+    execution_mode = str(run_state.get("mode") or current_mode(load_settings()))
+    history.update_run_summary(
+        run_id,
+        {
+            "mode": execution_mode,
+            "engine": "local_pandas",
+            "backend": "duckdb",
+            "storage_backend": "duckdb",
+            "backend_selection_reason": (
+                "Local Pandas execution explicitly assigned to "
+                "persistent DuckDB storage."
+            ),
+        },
+    )
     progress = st.progress(0, text="Starting pipeline...")
     data_volume_bytes = df.memory_usage(deep=True).sum()
 
@@ -1781,6 +1908,56 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
         _live_delay()
         result = silver.process(bronze_df, dataset_name, run_id, explain=explain)
         st.session_state.silver_result = result
+
+        # Human approval gate: never continue to Gold with pending repairs.
+        if result.get("approval_required"):
+            approval_id = result.get("approval_id")
+
+            runtime_state.update_stage(
+                run_id,
+                "repair",
+                "pending",
+                rows_in=len(bronze_df),
+                message=f"Awaiting human approval: {approval_id}",
+            )
+            runtime_state.update_stage(
+                run_id,
+                "silver",
+                "pending",
+                rows_in=len(bronze_df),
+                message="Silver materialization blocked until repair approval",
+            )
+
+            history.log_event(
+                run_id,
+                "repair",
+                f"Pipeline paused for human approval. Proposal: {approval_id}",
+                level="warning",
+            )
+
+            history.update_run_summary(
+                run_id,
+                {
+                    "approval_required": True,
+                    "approval_id": approval_id,
+                    "pipeline_state": "pending_approval",
+                    "gold_materialized": False,
+                    "latest_published": False,
+                },
+            )
+
+            st.warning("Repair approval required. Pipeline execution is paused.")
+            st.info(
+                f"Approval ID: {approval_id}. Open Monitor ? Pending Repair "
+                "Approvals to review the proposed changes."
+            )
+            st.dataframe(
+                pd.DataFrame(result.get("repair_actions", [])),
+                use_container_width=True,
+                hide_index=True,
+            )
+            progress.progress(55, text="Paused ? awaiting human repair approval")
+            return
 
         failed_pre = [c for c in result["pre_checks"] if not c["passed"]]
         st.write(
@@ -1920,6 +2097,48 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
         status.update(label="🤖 AI review — complete", state="complete")
     progress.progress(100, text="Pipeline complete ✅")
 
+    # Promote this execution to the shared latest-result tables only
+    # after all pipeline stages and quality gates have passed.
+    latest_published = False
+    latest_publish_error = None
+
+    if not failed_post and not result.get("below_minimum"):
+        try:
+            for layer, frame in (
+                ("bronze", bronze_df),
+                ("silver", result["df"]),
+                ("gold", gold_result["df"]),
+            ):
+                storage_router.write_table(
+                    layer, dataset_name, frame, backend="duckdb"
+                )
+
+                backend = storage_router.get_last_status()
+                history.log_backend_event(
+                    run_id,
+                    layer,
+                    dataset_name,
+                    backend.get("requested_backend", ""),
+                    backend.get("actual_backend", ""),
+                    backend.get("fallback", False),
+                    backend.get("reason", ""),
+                )
+
+            latest_published = True
+            st.success("Latest successful dataset results published.")
+
+        except Exception as exc:
+            latest_publish_error = type(exc).__name__
+            st.warning(
+                f"Execution completed, but latest-result publication failed "
+                f"({latest_publish_error}). Check Monitor before using the shared results."
+            )
+    else:
+        st.warning(
+            "Execution completed, but the quality gate did not pass. "
+            "Previous latest successful results were retained."
+        )
+
     history.finish_run(
         run_id,
         "success",
@@ -1929,6 +2148,15 @@ def _execute_pipeline(dataset_name: str, df: pd.DataFrame, run_id: str, explain:
             "quality_score_before": raw_score,
             "quality_score_after": result.get("quality_score"),
             "gold_rows": len(gold_result["df"]),
+            "mode": execution_mode,
+            "engine": "local_pandas",
+            "backend": "duckdb",
+            "storage_backend": "duckdb",
+            "backend_selection_reason": (
+                "Local Pandas execution with persistent DuckDB storage."
+            ),
+            "latest_published": latest_published,
+            "latest_publish_error": latest_publish_error,
         },
     )
     st.balloons()

@@ -15,19 +15,16 @@ _lock = threading.Lock()
 
 
 def _find_active_run(mode: str = "enterprise"):
-    """Return the INTERNAL DataDoctor run that currently owns a live Databricks job."""
+    """Find the active DataDoctor run using shared history and Databricks."""
 
     try:
-        from storage import history
+        from database import history
         from dbx_enterprise import jobs as dbx_jobs
 
-        runs = history.get_runs(limit=100)
+        wanted_mode = str(mode or "enterprise").strip().lower()
 
-        for saved_run in runs:
-            internal_run_id = str(
-                saved_run.get("run_id") or ""
-            ).strip()
-
+        for saved_run in history.get_runs(limit=100):
+            internal_run_id = str(saved_run.get("run_id") or "").strip()
             if not internal_run_id:
                 continue
 
@@ -40,58 +37,80 @@ def _find_active_run(mode: str = "enterprise"):
                     summary = {}
 
             if not isinstance(summary, dict):
-                summary = {}
+                continue
 
             run_mode = str(
-                summary.get("mode") or mode
-            ).strip() or mode
+                summary.get("mode") or wanted_mode
+            ).strip().lower()
+
+            if run_mode != wanted_mode:
+                continue
+
+            engine = str(
+                summary.get("engine") or summary.get("backend") or ""
+            ).strip().lower()
+
+            if engine != "databricks":
+                continue
+
+            saved_status = str(
+                saved_run.get("status") or ""
+            ).strip().lower()
 
             remote_run_id = str(
                 summary.get("dbx_run_id") or ""
             ).strip()
 
-            # Normal authoritative state.
-            saved_status = str(
-                saved_run.get("status") or ""
-            ).strip().lower()
+            # The worker may still be submitting the remote job.
+            if not remote_run_id:
+                if saved_status in {"running", "pending", "queued"}:
+                    return {
+                        "run_id": internal_run_id,
+                        "mode": run_mode,
+                    }
+                continue
 
-            # A persisted running run is immediately active.
-            if saved_status == "running":
+            # Verify the real Databricks lifecycle whenever possible.
+            try:
+                dbx = dbx_jobs.get_run_status(
+                    remote_run_id,
+                    mode=run_mode,
+                ) or {}
+            except Exception:
+                # Preserve a known running run during temporary API outages.
+                if saved_status == "running":
+                    return {
+                        "run_id": internal_run_id,
+                        "mode": run_mode,
+                    }
+                continue
+
+            lifecycle = str(
+                dbx.get("life_cycle_state") or ""
+            ).strip().upper()
+
+            if lifecycle in {
+                "PENDING", "QUEUED", "RUNNING", "TERMINATING"
+            }:
                 return {
                     "run_id": internal_run_id,
                     "mode": run_mode,
                 }
 
-            # Also recover if the local history row was prematurely marked
-            # complete but the actual Databricks run is still active.
-            if remote_run_id:
-                try:
-                    dbx = dbx_jobs.get_run_status(
-                        remote_run_id,
-                        mode=run_mode,
-                    ) or {}
+            # If the API returned no lifecycle, retain the existing
+            # running record rather than incorrectly hiding its progress.
+            if not lifecycle and saved_status == "running":
+                return {
+                    "run_id": internal_run_id,
+                    "mode": run_mode,
+                }
 
-                    lifecycle = str(
-                        dbx.get("life_cycle_state") or ""
-                    ).upper()
+        return None
 
-                    if lifecycle in {
-                        "PENDING",
-                        "QUEUED",
-                        "RUNNING",
-                        "TERMINATING",
-                    }:
-                        return {
-                            "run_id": internal_run_id,
-                            "mode": run_mode,
-                        }
-                except Exception:
-                    pass
+    except Exception as exc:
+        print("WARNING: Active Databricks run discovery failed:", repr(exc))
+        return None
 
-    except Exception:
-        pass
-
-    return None
 
 def _status_payload(run_id: str, mode: str):
     try:
@@ -111,7 +130,7 @@ def _status_payload(run_id: str, mode: str):
         dbx_run_id = ""
 
         try:
-            from storage import history
+            from database import history
             import json
 
             for saved_run in history.get_runs(limit=100):
@@ -183,7 +202,8 @@ def _status_payload(run_id: str, mode: str):
             "run_id": run_id,
             "dbx_run_id": str(dbx.get("run_id") or ""),
             "lifecycle": str(
-                dbx.get("life_cycle_state") or "RUNNING"
+                dbx.get("life_cycle_state")
+                or ("SUBMITTING" if not dbx_run_id else "UNKNOWN")
             ),
             "result_state": str(
                 dbx.get("result_state") or ""
@@ -237,7 +257,7 @@ def _active_payload():
     """
 
     try:
-        from storage import history
+        from database import history
 
         for candidate in history.get_runs(limit=100):
 
@@ -341,10 +361,6 @@ class _Handler(BaseHTTPRequestHandler):
 
             return
 
-
-        if parsed.path == "/active":
-            self._send(_active_payload())
-            return
 
         if parsed.path != "/status":
             self.send_response(404)

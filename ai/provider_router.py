@@ -1,8 +1,8 @@
 """
 ai/provider_router.py
 ----------------------
-Selects the first configured AI provider (priority order: Ollama > Gemini > OpenRouter >
-OpenAI > Azure OpenAI > Claude) and routes a (system, prompt) pair to it.
+Selects providers in free-first order (Ollama > Gemini > OpenRouter). Paid providers
+are considered only in Enterprise mode with explicit ai.routing.allow_paid_fallback=True.
 
 If NO provider is configured/reachable, falls back to `offline_infer`, a deterministic
 rule-based responder that still powers real functionality (repair suggestions, SQL
@@ -79,8 +79,16 @@ def get_active_provider() -> str:
     return providers[0] if providers else "offline"
 
 
-def infer(prompt: str, system: str = "", prefer: Optional[str] = None) -> AIResponse:
-    """Route a prompt to the best available provider. Never raises — always returns an AIResponse."""
+def infer(
+    prompt: str,
+    system: str = "",
+    prefer: Optional[str] = None,
+    allow_offline: bool = True,
+    timeout: float | None = None,
+    ollama_options: dict | None = None,
+    ollama_keep_alive: str | int | None = None,
+) -> AIResponse:
+    """Route a prompt to a configured provider. Offline fallback is opt-out for agent reasoning."""
     settings = load_settings()
     providers = configured_providers(settings, mode=current_mode(settings))
     order = [prefer] + [p for p in providers if p != prefer] if prefer else providers
@@ -94,8 +102,18 @@ def infer(prompt: str, system: str = "", prefer: Optional[str] = None) -> AIResp
             if provider == "ollama":
                 cfg = ai["ollama"]
                 if not ollama.is_reachable(cfg["url"]):
+                    last_error = "ollama: local server is not reachable"
                     continue
-                text = ollama.complete(cfg["url"], cfg["model"], prompt, system)
+                ollama_kwargs = {}
+                if timeout is not None:
+                    ollama_kwargs["timeout"] = max(5.0, min(float(timeout), 300.0))
+                if ollama_options:
+                    ollama_kwargs["options"] = ollama_options
+                if ollama_keep_alive is not None:
+                    ollama_kwargs["keep_alive"] = ollama_keep_alive
+                text = ollama.complete(
+                    cfg["url"], cfg["model"], prompt, system, **ollama_kwargs
+                )
             elif provider == "gemini":
                 cfg = ai["gemini"]
                 text = gemini.complete(cfg["api_key"], cfg["model"], prompt, system)
@@ -119,7 +137,16 @@ def infer(prompt: str, system: str = "", prefer: Optional[str] = None) -> AIResp
             last_error = f"{provider}: {e}"
             continue
 
-    # Nothing configured or all failed -> offline rule-based fallback
+    # Deterministic fallback remains available to existing app features, but the
+    # Agentic Investigator can opt out so it never presents offline heuristics as LLM reasoning.
+    if not allow_offline:
+        return AIResponse(
+            text="",
+            provider="unavailable",
+            ok=False,
+            error=last_error or "No configured AI provider completed the request.",
+        )
+
     text = offline_infer(prompt, system)
     return AIResponse(text=text, provider="offline", ok=True, error=last_error)
 
