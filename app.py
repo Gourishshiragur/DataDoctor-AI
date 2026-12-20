@@ -359,6 +359,68 @@ def _inject_global_theme(theme="dark"):
             color: #172033 !important;
             -webkit-text-fill-color: #172033 !important;
         }
+
+        /* Dashboard: incident cards, charts and data containers */
+        .incident-empty, .incident-ok,
+        [data-testid="stPlotlyChart"],
+        [data-testid="stVegaLiteChart"],
+        [data-testid="stArrowVegaLiteChart"],
+        [data-testid="stDataFrame"],
+        [data-testid="stTable"] {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
+
+        /* Business AI: hardcoded dark HTML cards */
+        [style*="#10243b"],
+        [style*="#142438"] {
+            background: #FFFFFF !important;
+            border-color: #D9E2EF !important;
+        }
+
+        [style*="color:#f1f6fc"],
+        [style*="color:#edf4fa"],
+        [style*="color:#b5c8d9"],
+        [style*="color:#a9bacb"],
+        [style*="color:#8da9c2"] {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
+
+        /* Pipeline Studio: stage icons */
+        .dd-icon {
+            background: #EEF4FF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
+
+        .dd-stage.complete .dd-icon {
+            background: #DCFCE7 !important;
+            color: #166534 !important;
+        }
+
+        .dd-stage.active .dd-icon {
+            background: #DBEAFE !important;
+            color: #1D4ED8 !important;
+        }
+
+        /* Live execution panels */
+        .dd-live {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+            box-shadow: 0 8px 24px rgba(15,23,42,.08) !important;
+        }
+
+        .dd-live .dd-metric {
+            background: #EEF2F7 !important;
+            color: #475569 !important;
+        }
+
+        .dd-live .dd-metric b {
+            color: #172033 !important;
+        }
 """
 
     values = {
