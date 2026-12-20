@@ -187,6 +187,9 @@ def _inject_global_theme(theme="dark"):
     [data-testid="stAppDeployButton"],
     .viewerBadge_container,
     .viewerBadge_link,
+    [class*="viewerBadge"],
+    [class*="viewerBadge_container"],
+    [class*="viewerBadge_link"],
     footer {
         display: none !important;
         visibility: hidden !important;
