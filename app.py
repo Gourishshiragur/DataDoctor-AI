@@ -603,14 +603,9 @@ settings = load_settings()
 mode = current_mode(settings)
 features = get_feature_flags(settings)
 
-# Per-visitor theme: persist the selection in this visitor's URL.
-query_theme = str(st.query_params.get("theme", "")).lower()
-
+# Each browser session has its own independent theme.
 if "dd_theme" not in st.session_state:
-    saved_theme = query_theme if query_theme in ("light", "dark") else str(
-        settings.get("appearance", {}).get("theme", "dark")
-    ).lower()
-    st.session_state["dd_theme"] = saved_theme
+    st.session_state["dd_theme"] = "dark"
 
 theme = st.session_state["dd_theme"]
 _inject_global_theme(theme)
@@ -913,5 +908,6 @@ if st.session_state.pop("dd_navigate_to_monitor", False):
     st.switch_page(monitor_page)
 
 nav.run()
+
 
 
