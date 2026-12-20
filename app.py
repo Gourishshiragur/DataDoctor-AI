@@ -179,14 +179,32 @@ def _inject_global_theme(theme="dark"):
         }
     }
 
-    /* Hide everything in the header (Fork, GitHub, menu), keep sidebar toggle */
-    header,
-    [data-testid="stHeader"],
+    /* Hide Streamlit toolbar and hosting branding */
     [data-testid="stToolbar"],
     [data-testid="stToolbarActions"],
     [data-testid="stAppToolbar"],
-    [class*="stToolbar"] {
+    [data-testid="stStatusWidget"],
+    [data-testid="stAppDeployButton"],
+    .viewerBadge_container,
+    .viewerBadge_link,
+    footer {
+        display: none !important;
         visibility: hidden !important;
+        opacity: 0 !important;
+    }
+
+    /* Keep sidebar toggle visible */
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+
+    /* Keep header transparent */
+    [data-testid="stHeader"] {
+        background: transparent !important;
+        box-shadow: none !important;
     }
     [data-testid="stExpandSidebarButton"],
     [data-testid="stSidebarCollapsedControl"],
