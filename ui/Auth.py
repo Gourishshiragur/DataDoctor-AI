@@ -296,7 +296,7 @@ def render():
                 return
 
             if supabase_client is None:
-                st.info("Local development authentication is active.")
+                st.info("Demo environment: please don't use a real password here.")
             else:
                 st.caption("Secure cloud account authentication")
 

@@ -36,3 +36,9 @@ apply_dd_patch.py
 
 fix_live_server.py
 *.bak5
+
+ui/*.before-*
+*.bak*
+fix_*.py
+hide_*.py
+apply_*patch.py
