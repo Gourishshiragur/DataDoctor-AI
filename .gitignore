@@ -28,3 +28,11 @@ storage.zip
 *.sqlite3-shm
 *.sqlite3-wal
 
+
+*.bak
+*.bak2
+hide_toolbar.py
+apply_dd_patch.py
+
+fix_live_server.py
+*.bak5

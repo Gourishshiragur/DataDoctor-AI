@@ -414,4 +414,7 @@ def start():
         _started = True
 
 
-start()
+try:
+    start()
+except OSError:
+    pass  # port busy or sockets restricted (e.g. Streamlit Cloud)

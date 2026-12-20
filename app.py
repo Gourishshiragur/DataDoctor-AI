@@ -291,7 +291,10 @@ st.set_page_config(
 )
 
 # Start the browser-side live pipeline status server once.
-live_status_server.start()
+try:
+    live_status_server.start()
+except OSError:
+    pass
 
 # ---- Shared session state ----
 if "active_dataset" not in st.session_state:
