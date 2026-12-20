@@ -435,97 +435,241 @@ def _render_agentic_investigator(gold_tables: list[str]) -> None:
 
 
 def render():
-    st.title("🤖 Business AI")
-    active_provider = get_active_provider()
+    import pandas as pd
+
+    st.title("Business AI")
+
+    configured_provider = get_active_provider()
     st.caption(
-        f"Preferred configured AI provider: **{active_provider}**" +
-        (" (offline rule-based fallback for legacy features)" if active_provider == "offline" else "")
+        f"Preferred configured provider: **{configured_provider}**. "
+        "Actual availability is confirmed when a request is made."
     )
 
     try:
         gold_tables = db.list_tables("gold") or []
-    except Exception as exc:  # noqa: BLE001
+    except Exception:
         gold_tables = []
-        st.warning(f"Gold table discovery is currently unavailable: {exc}")
 
     tab_agent, tab_ask, tab_sql, tab_summary = st.tabs([
-        "🕵️ Agentic Investigator",
-        "💬 Business Q&A",
-        "🧾 SQL Generator",
-        "📄 Summary",
+        "Agentic Investigator",
+        "Business Q&A",
+        "SQL Generator",
+        "Business Summary",
     ])
 
     with tab_agent:
         _render_agentic_investigator(gold_tables)
 
-    if not gold_tables:
-        with tab_ask:
-            st.info("No Gold datasets yet. Agentic investigation remains available above. Run a pipeline in Pipeline Studio to enable Gold-based Q&A.")
-        with tab_sql:
-            st.info("Run a pipeline and create a Gold table to enable SQL generation.")
-        with tab_summary:
-            st.info("Run a pipeline and create a Gold table to enable KPI summaries.")
-        return
+    sample_df = pd.DataFrame({
+        "order_id": [1001, 1002, 1003, 1004, 1005],
+        "category": ["Electronics", "Clothing", "Electronics", "Food", "Clothing"],
+        "revenue": [25000, 12000, 18000, 8000, 15000],
+        "quantity": [2, 3, 1, 5, 4],
+        "status": ["Completed", "Completed", "Pending", "Completed", "Cancelled"],
+    })
 
-    def load_gold_dataset(widget_key):
-        table_name = st.selectbox(
-            "Gold dataset", gold_tables, key=widget_key
-        )
+    def get_dataset(key):
+        options = ["Demo sample"] + list(gold_tables)
+        selected = st.selectbox("Data source", options, key=key)
+
+        if selected == "Demo sample":
+            st.info(
+                "Demo sample data is being used. "
+                "Results are illustrative, not production data."
+            )
+            return selected, sample_df.copy()
+
         try:
-            return table_name, db.read_table("gold", table_name)
-        except Exception as exc:  # noqa: BLE001
-            st.error(f"Could not read Gold table {table_name}: {exc}")
-            return table_name, None
+            return selected, db.read_table("gold", selected)
+        except Exception as exc:
+            st.error(f"Could not read Gold table: {exc}")
+            return selected, None
+
+    def provider_label(provider):
+        if provider == "offline":
+            return "Offline rule-based fallback (not an LLM)"
+        if provider == "unavailable":
+            return "Unavailable"
+        return provider
 
     with tab_ask:
-        table_name, gold_df = load_gold_dataset("business_ai_ask_dataset")
-        if gold_df is None:
-            return
-        st.dataframe(gold_df.head(10), use_container_width=True)
-        question = st.text_input(
-            "Ask a business question about this dataset",
-            placeholder="e.g. which category has the highest total revenue?",
+        st.subheader("Business Q&A")
+        table_name, df = get_dataset("business_ai_ask_source")
+
+        question = st.text_area(
+            "Ask a business question",
+            key="business_ai_question",
+            placeholder="Which category generated the highest revenue?",
         )
-        if st.button("Ask", key="ask_btn") and question:
-            with st.spinner("Thinking..."):
-                kpis = {c: str(gold_df[c].iloc[0]) for c in gold_df.columns[:5]} if len(gold_df) else {}
-                answer = business_assistant.ask(question, kpis, gold_df.head(10).to_markdown())
-                top_k = load_settings().get("ai", {}).get("rag", {}).get("top_k", 5)
-                context = retrieve(question, top_k=top_k)
-            st.markdown(answer["answer"])
-            st.caption(f"via {answer['provider']}")
-            if context:
-                with st.expander("📚 Related context (RAG over run history & docs)"):
-                    for item in context:
-                        st.write(f"**{item['source']}**: {item['text']}")
+
+        if st.button("Ask Business AI", key="ask_btn", type="primary"):
+            if not question.strip():
+                st.warning("Enter a question first.")
+            elif df is not None:
+                try:
+                    with st.spinner("Analysing data..."):
+                        kpis = business_assistant.calculate_business_kpis(df)
+                        answer = business_assistant.ask(
+                            question.strip(),
+                            kpis,
+                            df.head(20).to_markdown(index=False),
+                            source_name=table_name,
+                        )
+                        context = retrieve(
+                            question.strip(),
+                            top_k=load_settings().get("ai", {}).get(
+                                "rag", {}
+                            ).get("top_k", 5),
+                        )
+
+                    st.markdown(answer["answer"])
+                    st.caption(
+                        f"Response provider: {provider_label(answer['provider'])}"
+                    )
+
+                    if context:
+                        stop_words = {
+                            "what", "which", "where", "when", "who", "how",
+                            "the", "and", "for", "from", "with", "that",
+                            "this", "are", "was", "were", "is", "in", "of",
+                            "to", "a", "an", "do", "does", "did", "me",
+                            "show", "tell", "give", "please",
+                        }
+                        terms = {
+                            word.strip(".,?!:;()[]{}").lower()
+                            for word in question.split()
+                        } - stop_words
+                        relevant_context = []
+                        for item in context:
+                            content = (
+                                str(item.get("source", "")) + " "
+                                + str(item.get("text", ""))
+                            ).lower()
+                            overlap = sum(
+                                1 for term in terms if term in content
+                            )
+                            if overlap >= min(2, len(terms)) and terms:
+                                relevant_context.append(item)
+
+                        if relevant_context:
+                            with st.expander("Relevant reference context"):
+                                for item in relevant_context[:3]:
+                                    st.markdown(
+                                        f"**{item.get('source', 'Reference')}**"
+                                    )
+                                    st.write(item.get("text", ""))
+                except Exception as exc:
+                    st.error(f"Business Q&A failed: {exc}")
+
+        if df is not None:
+            with st.expander("Preview selected data"):
+                st.dataframe(df.head(20), use_container_width=True)
 
     with tab_sql:
-        table_name, gold_df = load_gold_dataset("business_ai_sql_dataset")
-        if gold_df is None:
-            return
-        nl_query = st.text_input(
-            "Describe the query you want",
-            placeholder="e.g. top 10 rows by total sales",
-        )
-        if st.button("Generate SQL", key="sql_btn") and nl_query:
-            with st.spinner("Generating SQL..."):
-                result = sql_generator.generate_sql(nl_query, gold_df, table_name)
-            st.code(result["sql"], language="sql")
-            st.caption(f"via {result['provider']}")
-            try:
-                out = sql_generator.run_query(result["sql"], gold_df, table_name)
-                st.dataframe(out, use_container_width=True)
-            except Exception as exc:  # noqa: BLE001
-                st.error(f"Query failed to execute: {exc}")
+        st.subheader("Natural Language to SQL")
+        table_name, df = get_dataset("business_ai_sql_source")
+
+        if df is not None:
+            st.caption("SQL is generated against the selected dataset schema.")
+
+            with st.expander("Inspect / edit sample schema data"):
+                df = st.data_editor(
+                    df,
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    key="business_ai_sql_editor",
+                )
+
+            nl_query = st.text_area(
+                "Describe the SQL query",
+                key="business_ai_sql_question",
+                placeholder="Show the top 5 categories by total revenue",
+            )
+
+            if st.button("Generate SQL", key="sql_btn", type="primary"):
+                if not nl_query.strip():
+                    st.warning("Describe the query first.")
+                else:
+                    try:
+                        with st.spinner("Generating SQL..."):
+                            result = sql_generator.generate_sql(
+                                nl_query.strip(), df, table_name
+                            )
+
+                        st.session_state["business_ai_generated_sql"] = {
+                            "sql": result["sql"],
+                            "provider": result["provider"],
+                            "table_name": table_name,
+                        }
+                    except Exception as exc:
+                        st.error(f"SQL generation failed: {exc}")
+
+            generated = st.session_state.get("business_ai_generated_sql")
+
+            if generated and generated.get("table_name") == table_name:
+                st.markdown("**Generated SQL**")
+                st.code(generated["sql"], language="sql")
+                st.caption(
+                    f"SQL provider: {provider_label(generated['provider'])}"
+                )
+
+                if st.button(
+                    "Execute generated SQL",
+                    key="execute_generated_sql",
+                ):
+                    try:
+                        output = sql_generator.run_query(
+                            generated["sql"], df, table_name
+                        )
+                        st.session_state["business_ai_sql_output"] = {
+                            "table_name": table_name,
+                            "data": output,
+                        }
+                    except Exception as exc:
+                        st.error(f"SQL execution failed: {exc}")
+
+            sql_output = st.session_state.get("business_ai_sql_output")
+            if sql_output and sql_output.get("table_name") == table_name:
+                st.markdown("**Query results**")
+                st.dataframe(
+                    sql_output["data"],
+                    use_container_width=True,
+                )
 
     with tab_summary:
-        table_name, gold_df = load_gold_dataset("business_ai_summary_dataset")
-        if gold_df is None:
-            return
-        if st.button("Generate business summary", key="summary_btn"):
-            with st.spinner("Summarizing..."):
-                numeric_cols = gold_df.select_dtypes(include="number").columns[:6]
-                kpis = {c: round(float(gold_df[c].sum()), 2) for c in numeric_cols}
-                summary = business_assistant.summarize_kpis(kpis)
-            st.markdown(summary["summary"])
-            st.caption(f"via {summary['provider']}")
+        st.subheader("Business Summary")
+        table_name, df = get_dataset("business_ai_summary_source")
+
+        if df is not None:
+            report = st.text_area(
+                "Execution report / business context",
+                key="business_ai_summary_report",
+                value=(
+                    "Demo dataset: review revenue, quantity and order status."
+                    if table_name == "Demo sample"
+                    else f"Summary requested for Gold dataset: {table_name}"
+                ),
+                height=110,
+            )
+
+            if st.button(
+                "Generate business summary",
+                key="summary_btn",
+                type="primary",
+            ):
+                try:
+                    with st.spinner("Preparing business summary..."):
+                        kpis = business_assistant.calculate_business_kpis(
+                            df, report=report
+                        )
+                        summary = business_assistant.summarize_kpis(kpis)
+
+                    st.markdown(summary["summary"])
+                    st.caption(
+                        f"Summary provider: {provider_label(summary['provider'])}"
+                    )
+
+                    with st.expander("Summary input evidence"):
+                        st.json(kpis)
+                except Exception as exc:
+                    st.error(f"Business summary failed: {exc}")

@@ -120,8 +120,33 @@ def _inject_global_theme(theme="dark"):
         padding: 14px;
     }
 
-    [data-testid="stMetricLabel"] { color: var(--dd-muted) !important; }
-    [data-testid="stMetricValue"] { color: var(--dd-text) !important; }
+    [data-testid="stMetricLabel"],
+    [data-testid="stMetricLabel"] p {
+        color: var(--dd-muted) !important;
+    }
+
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricValue"] div,
+    [data-testid="stMetricValue"] p {
+        color: var(--dd-text) !important;
+        -webkit-text-fill-color: var(--dd-text) !important;
+    }
+
+    .stTextInput input,
+    .stTextArea textarea,
+    .stNumberInput input,
+    [data-baseweb="select"] *,
+    [data-testid="stRadio"] label,
+    [data-testid="stCheckbox"] label {
+        color: var(--dd-text) !important;
+        -webkit-text-fill-color: var(--dd-text) !important;
+    }
+
+    .stTextInput input::placeholder,
+    .stTextArea textarea::placeholder {
+        color: var(--dd-muted) !important;
+        -webkit-text-fill-color: var(--dd-muted) !important;
+    }
 
     [data-testid="stExpander"] {
         background: var(--dd-surface);
@@ -250,12 +275,14 @@ def _inject_global_theme(theme="dark"):
             font-weight: 650 !important;
         }
 
+        /* Primary buttons also remain light with black text. */
         .stButton > button[kind="primary"],
         .stButton > button[data-testid="stBaseButton-primary"],
         [data-testid="stFormSubmitButton"] button[kind="primary"] {
-            background: #2563EB !important;
-            color: #FFFFFF !important;
-            border: 1px solid #1D4ED8 !important;
+            background: #EEF4FF !important;
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+            border: 1px solid #AFC4E2 !important;
         }
 
         .stButton > button:not(:disabled):hover,
@@ -269,8 +296,9 @@ def _inject_global_theme(theme="dark"):
 
         .stButton > button[kind="primary"]:not(:disabled):hover,
         .stButton > button[data-testid="stBaseButton-primary"]:not(:disabled):hover {
-            background: #1D4ED8 !important;
-            color: #FFFFFF !important;
+            background: #DCE9FF !important;
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
         }
 
         .stButton > button:focus-visible,
@@ -288,6 +316,48 @@ def _inject_global_theme(theme="dark"):
             border-color: #D5DDE8 !important;
             box-shadow: none !important;
             opacity: .75;
+        }
+
+        /* Force readable black text on Light mode interactive components. */
+        .stButton > button *,
+        .stDownloadButton > button *,
+        [data-testid="stFormSubmitButton"] button *,
+        [data-testid="stTabs"] button,
+        [data-testid="stExpander"] summary,
+        [data-testid="stRadio"] label,
+        [data-testid="stCheckbox"] label {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
+
+        [data-testid="stTabs"] button[aria-selected="true"] {
+            color: #172033 !important;
+            border-bottom-color: #2563EB !important;
+        }
+
+        /* Explicit readable text and numbers throughout Light mode */
+        [data-testid="stAppViewContainer"],
+        [data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"],
+        [data-testid="stAppViewContainer"] [data-testid="stMetricValue"],
+        [data-testid="stAppViewContainer"] [data-testid="stMetricValue"] *,
+        [data-testid="stAppViewContainer"] [data-testid="stMetricLabel"] {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
+
+        [data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"],
+        [data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"] * {
+            color: #5B667A !important;
+            -webkit-text-fill-color: #5B667A !important;
+        }
+
+        .stTextInput input,
+        .stTextArea textarea,
+        .stNumberInput input,
+        [data-baseweb="select"] * {
+            background-color: #FFFFFF !important;
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
         }
 """
 
@@ -341,11 +411,15 @@ settings = load_settings()
 mode = current_mode(settings)
 features = get_feature_flags(settings)
 
-# Per-visitor theme: never write it to the shared settings file
+# Per-visitor theme: persist the selection in this visitor's URL.
+query_theme = str(st.query_params.get("theme", "")).lower()
+
 if "dd_theme" not in st.session_state:
-    st.session_state["dd_theme"] = str(
+    saved_theme = query_theme if query_theme in ("light", "dark") else str(
         settings.get("appearance", {}).get("theme", "dark")
     ).lower()
+    st.session_state["dd_theme"] = saved_theme
+
 theme = st.session_state["dd_theme"]
 _inject_global_theme(theme)
 
@@ -401,6 +475,7 @@ with st.sidebar:
 
     if selected_theme != theme:
         st.session_state["dd_theme"] = selected_theme
+        st.query_params["theme"] = selected_theme
         st.rerun()
 
     st.caption("Application theme")
