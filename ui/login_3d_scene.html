@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050b18;font-family:Inter,Segoe UI,Arial,sans-serif}
+#scene{width:100%;height:100%;display:block}
+#brand{position:absolute;z-index:5;top:17px;left:24px;display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.brand-main{font-size:29px;line-height:1.05;font-weight:950;letter-spacing:1.5px;color:#f1f9ff;text-shadow:0 0 22px rgba(72,190,255,.42)}
+.brand-sub{font-size:10px;font-weight:800;letter-spacing:4px;color:#79dcff}
+#stage{position:absolute;z-index:5;top:22px;right:23px;color:#8af0d4;font-size:10px;font-weight:800;letter-spacing:2px;text-shadow:0 0 12px #43e6c766;pointer-events:none}
+#caption{position:absolute;z-index:5;bottom:13px;left:50%;transform:translateX(-50%);max-width:calc(100% - 28px);padding:10px 20px;border:1px solid rgba(112,211,255,.32);border-radius:999px;background:rgba(5,17,36,.78);backdrop-filter:blur(14px);font-size:clamp(12px,1.25vw,16px);font-weight:900;letter-spacing:1.7px;text-align:center;white-space:nowrap;color:#dff7ff;text-shadow:0 0 16px rgba(83,197,255,.4);pointer-events:none}
+#loading{position:absolute;z-index:10;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:rgba(3,8,19,.88);color:#a9e5ff;font-size:12px;font-weight:800;letter-spacing:2px}
+@media(max-width:700px){.brand-main{font-size:19px;letter-spacing:1px}.brand-sub{font-size:8px;letter-spacing:2px}#brand{top:10px;left:12px}#stage{top:12px;right:10px;font-size:8px;letter-spacing:1px}#caption{bottom:7px;padding:8px 11px;font-size:10px;letter-spacing:.6px}}
+@media(prefers-reduced-motion:reduce){#caption{animation:none}}
+</style>
+</head>
+<body>
+<div id="brand"><span class="brand-main">DATADOCTOR AI</span><span class="brand-sub">DATA INTELLIGENCE</span></div>
+<div id="stage">● INITIALISING WORKSTATION</div>
+<div id="caption">YOUR DATA. MADE INTELLIGENT.</div>
+<div id="loading">INITIALISING CINEMATIC DATA WORKSTATION…</div>
+<canvas id="scene" aria-label="Three-dimensional data engineering workstation"></canvas>
+<script>
+window.__ddSceneModuleStarted=false;
+setTimeout(()=>{
+  if(!window.__ddSceneModuleStarted){
+    const node=document.getElementById('loading');
+    if(node){node.style.display='grid';node.textContent='3D ENGINE DID NOT START — CHECK CDN ACCESS OR BROWSER CONSOLE';}
+    const status=document.getElementById('stage');if(status)status.textContent='● 3D ENGINE UNAVAILABLE';
+  }
+},15000);
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+window.__ddSceneModuleStarted=true;
+
+const canvas=document.querySelector('#scene');
+const loading=document.querySelector('#loading');
+const stageText=document.querySelector('#stage');
+const caption=document.querySelector('#caption');
+let scene, camera, renderer, character=null, mixer=null, resizeObserver=null;
+let elapsed=0;
+const clock=new THREE.Clock();
+const prefersReducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function fail(message){
+  console.error('[DataDoctor scene]',message);
+  loading.style.display='grid';
+  loading.textContent='3D SCENE ISSUE: '+String(message).slice(0,160);
+  stageText.textContent='● CHECK SCENE';
+}
+window.addEventListener('error',e=>{if(e.message)fail(e.message)});
+window.addEventListener('unhandledrejection',e=>fail(e.reason?.message||e.reason||'Module load failed'));
+
+const mat=(color,metalness=.2,roughness=.35,extra={})=>new THREE.MeshStandardMaterial({color,metalness,roughness,...extra});
+function addBox(parent,w,h,d,x,y,z,material,bevel=false){
+  let geometry;
+  if(bevel){
+    const shape=new THREE.Shape();const r=Math.min(.12,w/8,h/8);
+    shape.moveTo(-w/2+r,-h/2);shape.lineTo(w/2-r,-h/2);shape.quadraticCurveTo(w/2,-h/2,w/2,-h/2+r);
+    shape.lineTo(w/2,h/2-r);shape.quadraticCurveTo(w/2,h/2,w/2-r,h/2);shape.lineTo(-w/2+r,h/2);
+    shape.quadraticCurveTo(-w/2,h/2,-w/2,h/2-r);shape.lineTo(-w/2,-h/2+r);shape.quadraticCurveTo(-w/2,-h/2,-w/2+r,-h/2);
+    geometry=new THREE.ExtrudeGeometry(shape,{depth:d,bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.025,bevelThickness:.025,curveSegments:10});
+  }else geometry=new THREE.BoxGeometry(w,h,d);
+  const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
+}
+
+function createScreenTexture(){
+  const c=document.createElement('canvas');c.width=2400;c.height=760;
+  const ctx=c.getContext('2d');
+  const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;
+  const names=['INPUT DATA','BRONZE','SILVER','GOLD','INSIGHTS'];
+  const subtitles=['FILES  ·  APIs  ·  DATABASES','RAW DATA INGESTION','CLEAN  ·  DEDUPLICATE  ·  VALIDATE','CURATED BUSINESS TABLES','TRENDS  ·  KPIs  ·  REPORTS'];
+  const accent=['#67d8ff','#eeb66c','#62dfc8','#f0cf79','#8cbcff'];
+  function roundRect(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+  let lastDrawTime=-1;
+  function draw(t,activeStage,progress){
+    const bg=ctx.createLinearGradient(0,0,0,c.height);bg.addColorStop(0,'#07182c');bg.addColorStop(1,'#071020');ctx.fillStyle=bg;ctx.fillRect(0,0,c.width,c.height);
+    ctx.fillStyle='rgba(91,170,218,.07)';for(let x=0;x<c.width;x+=48)ctx.fillRect(x,0,1,c.height);for(let y=0;y<c.height;y+=48)ctx.fillRect(0,y,c.width,1);
+    ctx.fillStyle='#9acbe5';ctx.font='700 24px Segoe UI,Arial';ctx.letterSpacing='5px';ctx.fillText('DATADOCTOR  /  DATA RELIABILITY WORKFLOW',52,54);
+    ctx.fillStyle='#5e7d9a';ctx.font='600 15px Segoe UI,Arial';ctx.fillText('SOURCE  →  INGESTION  →  QUALITY  →  CURATION  →  BUSINESS VALUE',52,82);
+    const left=34, top=112, gap=13, colW=(c.width-left*2-gap*4)/5, panelH=575;
+    for(let i=0;i<5;i++){
+      const x=left+i*(colW+gap);const active=i===activeStage || (i===activeStage+1&&progress>.92);
+      roundRect(x,top,colW,panelH,20,active?'rgba(16,48,72,.96)':'rgba(10,29,49,.88)',active?accent[i]:'rgba(99,151,188,.3)');
+      ctx.fillStyle=accent[i];ctx.fillRect(x+22,top+20,5,42);
+      ctx.fillStyle='#e8f6ff';ctx.font='800 34px Segoe UI,Arial';ctx.fillText(names[i],x+42,top+53);
+      ctx.fillStyle='#91b4cc';ctx.font='600 17px Segoe UI,Arial';ctx.fillText(subtitles[i],x+24,top+91);
+      ctx.strokeStyle='rgba(128,180,210,.22)';ctx.beginPath();ctx.moveTo(x+22,top+116);ctx.lineTo(x+colW-22,top+116);ctx.stroke();
+      const rows=[
+        [['Source connectors','File / API / SQL','Incoming records'],['Raw Delta table','Append / snapshot','Schema retained'],['Data cleansing','Nulls / duplicates','Type validation'],['Gold tables','Business aggregates','Ready for serving'],['KPI overview','Trend analysis','Quality reporting']],
+      ][0][i];
+      for(let r=0;r<rows.length;r++){
+        const yy=top+164+r*69;
+        ctx.fillStyle=active&&r===0?'#f5fbff':'#b8cfdf';ctx.font='700 20px Segoe UI,Arial';ctx.fillText(rows[r],x+26,yy);
+        ctx.fillStyle='#718fa8';ctx.font='500 15px Segoe UI,Arial';
+        const detail=[['Connected inputs','CSV  ·  JSON  ·  SQL','Source preview'],['Bronze layer','Raw records preserved','Delta storage'],['Silver layer','Standardised records','Quality checks'],['Gold layer','Curated datasets','Trusted outputs'],['Business layer','Metrics and trends','Decision support']][i][r];
+        ctx.fillText(detail,x+26,yy+25);
+      }
+      // Each layer has a purposeful visual, not a random particle counter.
+      const gx=x+26, gy=top+405, gw=colW-52;
+      roundRect(gx,gy,gw,105,11,'rgba(2,12,24,.55)','rgba(112,157,190,.18)');
+      if(i===0){
+        for(let k=0;k<3;k++){ctx.fillStyle=['#66d5ff','#8db8d8','#72e5c5'][k];roundRect(gx+18,gy+18+k*25,gw-36,12,5,'rgba(70,130,170,.18)',null);ctx.fillStyle='#9fc7df';ctx.fillRect(gx+28,gy+22+k*25,gw*(.55+k*.1)-35,4)}
+      }else if(i===1||i===2||i===3){
+        const heights=i===1?[24,39,30,55,44,66]:i===2?[34,47,62,53,73,82]:[30,48,42,74,65,89];
+        for(let k=0;k<6;k++){const bw=(gw-54)/8;ctx.fillStyle=accent[i];ctx.globalAlpha=.45+((k===activeStage%6)?.4:0);ctx.fillRect(gx+18+k*(bw+5),gy+91-heights[k],bw,heights[k]);}ctx.globalAlpha=1;
+      }else{
+        ctx.strokeStyle=accent[i];ctx.lineWidth=4;ctx.beginPath();for(let k=0;k<7;k++){const px=gx+18+k*(gw-36)/6,py=gy+75-Math.sin(k*.85+t*.22)*25-k*3;if(k===0)ctx.moveTo(px,py);else ctx.lineTo(px,py)}ctx.stroke();
+        ctx.fillStyle='#d9f4ff';ctx.font='700 20px Segoe UI,Arial';ctx.fillText('Business trends',gx+16,gy+25);
+      }
+      const status=i<activeStage?'COMPLETED':i===activeStage?'PROCESSING':i===activeStage+1&&progress>.92?'RECEIVING':'READY';
+      roundRect(x+22,top+526,colW-44,31,15,active?'rgba(48,141,174,.22)':'rgba(93,125,151,.10)',null);
+      ctx.fillStyle=active?accent[i]:'#91aabd';ctx.font='800 15px Segoe UI,Arial';ctx.fillText(status,x+38,top+547);
+    }
+    // Horizontal light path linking the five stages.
+    const beamY=top+490;ctx.save();ctx.strokeStyle='rgba(110,201,255,.23)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(left+colW,beamY);ctx.lineTo(c.width-left-colW,beamY);ctx.stroke();
+    const fromX=left+colW+activeStage*(colW+gap);const toX=fromX+colW+gap;const dotX=fromX+Math.max(0,Math.min(1,progress))*(toX-fromX);
+    ctx.shadowBlur=28;ctx.shadowColor=accent[Math.min(activeStage,4)];ctx.strokeStyle=accent[Math.min(activeStage,4)];ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(fromX,beamY);ctx.lineTo(dotX,beamY);ctx.stroke();ctx.fillStyle='#f0fdff';ctx.beginPath();ctx.arc(dotX,beamY,8,0,Math.PI*2);ctx.fill();ctx.restore();
+    ctx.fillStyle='#6f94ad';ctx.font='600 14px Segoe UI,Arial';ctx.fillText('ILLUSTRATIVE DATA ENGINEERING WORKFLOW',c.width-420,c.height-15);
+    texture.needsUpdate=true;
+  }
+  draw(0,0,0);
+  return {canvas,texture,draw};
+}
+
+function init(){
+  scene=new THREE.Scene();scene.background=new THREE.Color(0x050b16);scene.fog=new THREE.FogExp2(0x050b16,.018);
+  camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(0,4.35,15.2);camera.lookAt(0,2.8,-.3);
+  renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.8));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+  scene.add(new THREE.HemisphereLight(0xc9e6ff,0x111827,2.0));
+  const key=new THREE.DirectionalLight(0xfff2df,3.1);key.position.set(-5,9,7);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);
+  const rim=new THREE.PointLight(0x248dff,34,18);rim.position.set(4,5,-2);scene.add(rim);
+  const warm=new THREE.PointLight(0xffb875,12,10);warm.position.set(-5,2,3);scene.add(warm);
+
+  // Studio wall and floor.
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(45,35),mat(0x0b1422,.38,.46));floor.rotation.x=-Math.PI/2;floor.position.y=-.06;floor.receiveShadow=true;scene.add(floor);
+  const wall=new THREE.Mesh(new THREE.PlaneGeometry(35,14),mat(0x0a1424,.28,.58));wall.position.set(0,5.8,-4.8);scene.add(wall);
+  const wallGlow=new THREE.Mesh(new THREE.PlaneGeometry(15,5),new THREE.MeshBasicMaterial({color:0x0a2440,transparent:true,opacity:.24}));wallGlow.position.set(0,4.1,-4.72);scene.add(wallGlow);
+
+  // Wide physical monitor housing, glass screen, bezel, webcam, stand and base.
+  const monitorGroup=new THREE.Group();scene.add(monitorGroup);
+  const housing=addBox(monitorGroup,10.0,3.65,.34,0,3.95,-2.05,mat(0x1a2b3e,.88,.22),true);
+  addBox(monitorGroup,9.72,3.37,.035,0,3.95,-1.69,mat(0x030a14,.65,.16));
+  const screenData=createScreenTexture();
+  const screenMesh=new THREE.Mesh(new THREE.PlaneGeometry(9.48,3.10),new THREE.MeshPhysicalMaterial({map:screenData.texture,metalness:.12,roughness:.24,clearcoat:.9,clearcoatRoughness:.16,emissive:0x14273c,emissiveIntensity:.18}));
+  screenMesh.position.set(0,3.95,-1.65);monitorGroup.add(screenMesh);
+  // A faint angled reflection across the glass surface.
+  const reflection=new THREE.Mesh(new THREE.PlaneGeometry(9.44,3.05),new THREE.MeshBasicMaterial({color:0x9bdcff,transparent:true,opacity:.035,side:THREE.DoubleSide,depthWrite:false}));reflection.position.set(0,3.95,-1.642);reflection.rotation.z=-.035;monitorGroup.add(reflection);
+  addBox(monitorGroup,9.85,.13,.10,0,2.12,-1.80,mat(0x34475d,.8,.25));
+  const led=new THREE.Mesh(new THREE.SphereGeometry(.035,16,12),new THREE.MeshBasicMaterial({color:0x5ce6bd}));led.position.set(4.72,2.12,-1.735);monitorGroup.add(led);
+  addBox(monitorGroup,.42,.11,.22,0,5.79,-1.67,mat(0x263a50,.82,.24),true);
+  const lens=new THREE.Mesh(new THREE.SphereGeometry(.036,16,12),new THREE.MeshBasicMaterial({color:0x68cfff}));lens.position.set(0,5.79,-1.53);monitorGroup.add(lens);
+  const stem=addBox(monitorGroup,.28,.88,.23,0,1.60,-1.70,mat(0x26384b,.88,.23));stem.rotation.x=-.10;
+  addBox(monitorGroup,1.9,.12,.95,0,1.11,-1.24,mat(0x25384c,.84,.24),true);
+  addBox(monitorGroup,1.45,.025,.70,0,1.18,-1.24,mat(0x40566c,.7,.25));
+
+  // Desk and equipment in the foreground.
+  const deskTop=addBox(scene,9.8,.18,2.0,0,1.02,1.05,mat(0x192b40,.72,.24),true);
+  addBox(scene,9.9,.045,.09,0,.91,1.05,mat(0x48a9c9,.55,.25));
+  addBox(scene,.17,.98,.18,-4.35,.43,1.52,mat(0x263b51,.8,.3));addBox(scene,.17,.98,.18,4.35,.43,1.52,mat(0x263b51,.8,.3));
+  // Keyboard, keys and mouse.
+  addBox(scene,1.78,.075,.54,-1.05,1.16,.45,mat(0x0b1728,.72,.28),true);
+  for(let row=0;row<4;row++)for(let col=0;col<13;col++){
+    addBox(scene,.095,.026,.078,-1.82+col*.125,1.212,.25+row*.115,mat((row===0&&col===12)?0x3f9ec1:0x456078,.42,.35),true);
+  }
+  addBox(scene,.16,.04,.22,.35,1.15,.48,mat(0x253c53,.52,.3),true);
+  const mouse=new THREE.Mesh(new THREE.SphereGeometry(.13,16,12),mat(0x26394d,.68,.26));mouse.scale.set(.72,.43,1.1);mouse.position.set(.55,1.16,.47);scene.add(mouse);
+
+  // Coffee mug with handle and gently rising steam ribbons.
+  const mugMat=mat(0xd5e6f2,.16,.2);const mug=new THREE.Mesh(new THREE.CylinderGeometry(.14,.12,.26,32),mugMat);mug.position.set(2.0,1.24,.55);mug.castShadow=true;scene.add(mug);
+  const coffee=new THREE.Mesh(new THREE.CircleGeometry(.115,32),mat(0x382016,.05,.22));coffee.rotation.x=-Math.PI/2;coffee.position.set(2,1.374,.55);scene.add(coffee);
+  const handle=new THREE.Mesh(new THREE.TorusGeometry(.09,.024,10,24,Math.PI*1.5),mugMat);handle.position.set(2.14,1.25,.55);handle.rotation.z=Math.PI/2;scene.add(handle);
+  const steamLines=[];
+  for(let i=0;i<3;i++){
+    const points=[];for(let j=0;j<16;j++)points.push(new THREE.Vector3(2.0+(i-1)*.07,1.42+j*.045,.55+Math.sin(j*.45+i)*.025));
+    const curve=new THREE.CatmullRomCurve3(points);const line=new THREE.Mesh(new THREE.TubeGeometry(curve,24,.008,5,false),new THREE.MeshBasicMaterial({color:0xb9eaff,transparent:true,opacity:.24}));scene.add(line);steamLines.push({line,base:line.position.x,phase:i*1.7});
+  }
+
+  // Chair behind the operator.
+  const chairMat=mat(0x1a2c42,.72,.3);addBox(scene,1.15,.16,.95,-1.75,.78,1.60,chairMat,true);addBox(scene,1.12,1.22,.16,-1.75,1.42,2.00,chairMat,true);
+  for(let dx of [-.42,.42])addBox(scene,.07,.66,.07,-1.75+dx,.35,1.78,chairMat);
+
+  // Character: use the supplied rigged GLB and prefer its idle clip (never walk/run).
+  const modelData='__MODEL_DATA__';
+  if(!modelData||modelData.startsWith('__MODEL'))throw new Error('Scientist model data was not embedded by Auth.py');
+  const bytes=Uint8Array.from(atob(modelData),ch=>ch.charCodeAt(0));
+  const blob=new Blob([bytes],{type:'model/gltf-binary'});const modelURL=URL.createObjectURL(blob);
+  const loader=new GLTFLoader();
+  loader.load(modelURL,gltf=>{
+    character=gltf.scene;
+    const bounds=new THREE.Box3().setFromObject(character);const size=bounds.getSize(new THREE.Vector3());const center=bounds.getCenter(new THREE.Vector3());
+    const scale=2.45/(size.y||2.45);character.scale.setScalar(scale);
+    character.position.set(-1.72-center.x*scale,-bounds.min.y*scale,1.48-center.z*scale);
+    character.rotation.y=.12;
+    character.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material.roughness=Math.max(.38,o.material.roughness??.6)}}});
+    scene.add(character);
+    // Sit the lower body using available leg bones; desk hides the knee transition.
+    const bones={};const rest={};
+    character.traverse(o=>{if(o.isBone){const n=o.name.toLowerCase();bones[n]=o;rest[n]=o.rotation.clone()}});
+    const find=(patterns)=>Object.entries(bones).filter(([n])=>patterns.some(p=>n.includes(p)));
+    for(const [n,b] of find(['upperleg','thigh'])){const r=rest[n];b.rotation.x=r.x-.58;}
+    for(const [n,b] of find(['lowerleg','calf'])){const r=rest[n];b.rotation.x=r.x+1.05;}
+    for(const [n,b] of find(['foot','ankle'])){const r=rest[n];b.rotation.x=r.x-.28;}
+    const idle=(gltf.animations||[]).find(a=>/idle|sit|work/i.test(a.name));
+    if(idle){mixer=new THREE.AnimationMixer(character);mixer.clipAction(idle).play();}
+    // Subtle procedural typing and attention movement from the existing rig.
+    const armBones=find(['upperarm','lowerarm','hand']);const headBones=find(['head','neck']);
+    character.userData.typeRig={armBones,headBones,rest};
+    character.userData.spineBone=findBone(character,'spine');
+    URL.revokeObjectURL(modelURL);
+    loading.style.display='none';stageText.textContent='● DATA LAB ONLINE';
+  },undefined,error=>{
+    URL.revokeObjectURL(modelURL);fail('Scientist GLB failed to load: '+(error?.message||'check model file and browser network'));
+  });
+
+  // Electrical transfer paths in front of the physical monitor: four slow hand-offs.
+  const stageX=[-3.82,-1.91,0,1.91,3.82];const beamY=3.12;const beamZ=-1.55;const routes=[];
+  const routeColors=[0x66dfff,0xf1b96e,0x63e2c7,0xeacb78];
+  for(let i=0;i<4;i++){
+    const curve=new THREE.CatmullRomCurve3([
+      new THREE.Vector3(stageX[i]+.46,beamY,beamZ),
+      new THREE.Vector3(stageX[i]+.75,beamY+.07,beamZ+.025),
+      new THREE.Vector3((stageX[i]+stageX[i+1])/2,beamY-.025,beamZ+.035),
+      new THREE.Vector3(stageX[i+1]-.75,beamY+.06,beamZ+.025),
+      new THREE.Vector3(stageX[i+1]-.46,beamY,beamZ)
+    ]);
+    const rail=new THREE.Mesh(new THREE.TubeGeometry(curve,48,.012,6,false),new THREE.MeshBasicMaterial({color:routeColors[i],transparent:true,opacity:.23}));scene.add(rail);
+    const beam=new THREE.Mesh(new THREE.TubeGeometry(curve,2,.028,8,false),new THREE.MeshBasicMaterial({color:routeColors[i],transparent:true,opacity:0}));beam.visible=false;scene.add(beam);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.065,16,12),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0}));scene.add(head);
+    const pointLight=new THREE.PointLight(routeColors[i],0,2.1);scene.add(pointLight);
+    routes.push({curve,beam,head,pointLight});
+  }
+
+  const stageNames=['INPUT → BRONZE','BRONZE → SILVER','SILVER → GOLD','GOLD → INSIGHTS'];
+  const captions=['CONNECTING SOURCE DATA','INGESTING RAW RECORDS','CLEANING AND VALIDATING DATA','PUBLISHING TRUSTED INSIGHTS'];
+  function resize(){
+    const w=canvas.clientWidth||640,h=canvas.clientHeight||630;renderer.setSize(w,h,false);camera.aspect=w/h;
+    if(w/h<.85){camera.fov=60;camera.position.set(0,4.25,17.5)}else{camera.fov=34;camera.position.set(0,4.35,15.2)}
+    camera.lookAt(0,2.82,-.35);camera.updateProjectionMatrix();
+  }
+  resizeObserver=new ResizeObserver(resize);resizeObserver.observe(canvas);resize();
+  let lastCaption=-1;let lastScreenDraw=-1;
+  function animate(){
+    requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);elapsed+=dt;
+    if(mixer)mixer.update(dt);
+    if(character?.userData.typeRig){
+      const rig=character.userData.typeRig;const t=elapsed;
+      for(const [n,b] of rig.armBones){const r=rig.rest[n];const side=n.includes('_l')||n.endsWith('.l')?0:1;const wave=Math.sin(t*7.5+side*1.6);if(n.includes('upperarm'))b.rotation.x=r.x+.12+wave*.025;else if(n.includes('lowerarm'))b.rotation.x=r.x-.18+wave*.055;else b.rotation.x=r.x+wave*.065;}
+      for(const [n,b] of rig.headBones){const r=rig.rest[n];b.rotation.y=r.y+Math.sin(t*.48)*.035;}
+      const spine=character.userData.spineBone;if(spine){const base=spine.userData.ddRestX??spine.rotation.x;spine.userData.ddRestX=base;spine.rotation.x=base+.018*Math.sin(t*.7)}
+    }
+    const period=23.2;const cycle=(prefersReducedMotion?0:elapsed%period);const idx=Math.min(3,Math.floor(cycle/5.8));const local=cycle-idx*5.8;const raw=Math.min(1,local/5.0);const progress=raw<.5?4*raw*raw*raw:1-Math.pow(-2*raw+2,3)/2;
+    routes.forEach((r,i)=>{
+      const active=i===idx&&!prefersReducedMotion;
+      r.beam.visible=active;r.beam.material.opacity=active?.88:0;
+      r.head.material.opacity=active?1:0;r.pointLight.intensity=active?3.6:0;
+      if(active){
+        const p=r.curve.getPointAt(progress);r.head.position.copy(p);r.pointLight.position.copy(p);
+        const trail=[];const samples=Math.max(3,Math.ceil(progress*22));
+        for(let j=0;j<=samples;j++)trail.push(r.curve.getPointAt(Math.max(.001,progress*j/samples)));
+        r.beam.geometry.dispose();
+        r.beam.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trail),Math.max(4,samples*2),.026,7,false);
+      }
+    });
+    if(lastScreenDraw<0 || elapsed-lastScreenDraw>.10){screenData.draw(elapsed,idx,progress);lastScreenDraw=elapsed;}
+    if(idx!==lastCaption){caption.textContent=captions[idx]+'  ·  '+stageNames[idx];lastCaption=idx;}
+    steamLines.forEach((o,i)=>{o.line.position.x=Math.sin(elapsed*.75+o.phase)*.025;o.line.material.opacity=.14+.10*(.5+.5*Math.sin(elapsed*1.2+o.phase));});
+    const pulse=prefersReducedMotion?0:Math.sin(elapsed*1.15)*.08;rim.intensity=34+pulse*50;
+    if(!prefersReducedMotion){camera.position.x=Math.sin(elapsed*.11)*.10;camera.position.y=4.35+Math.sin(elapsed*.17)*.035;camera.lookAt(0,2.82,-.35)}
+    renderer.render(scene,camera);
+  }
+  animate();
+  // If the model callback is slow, remove the blocking overlay after the scene is rendered;
+  // the monitor remains useful while the GLB finishes loading.
+  setTimeout(()=>{if(loading.style.display!=='none'){loading.style.display='none';stageText.textContent='● WORKSTATION READY · LOADING ENGINEER'}} ,4500);
+}
+function findBone(root,part){let found=null;root.traverse(o=>{if(!found&&o.isBone&&o.name.toLowerCase().includes(part))found=o});return found}
+try{init()}catch(e){fail(e?.message||e)}
+</script>
+</body>
+</html>

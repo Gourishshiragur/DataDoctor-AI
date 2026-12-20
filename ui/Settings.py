@@ -27,65 +27,7 @@ def _databricks_workspace_form(settings, mode: str, icon: str, blurb: str):
     st.markdown(f"#### {icon} {mode.title()} Workspace")
     st.caption(blurb)
 
-    if mode == "demo":
-        st.info(
-            "Demo Mode uses the application's managed Databricks Free Edition "
-            "connection. Authentication is kept server-side and the Personal "
-            "Access Token is never shown or editable here."
-        )
-
-        c1, c2 = st.columns(2)
-
-        with c1:
-            st.text_input(
-                "Workspace URL",
-                value=db_cfg.get("workspace_url", ""),
-                disabled=True,
-                key="demo_managed_workspace_url",
-            )
-            st.text_input(
-                "Catalog",
-                value=db_cfg.get("catalog", "main"),
-                disabled=True,
-                key="demo_managed_catalog",
-            )
-
-        with c2:
-            st.text_input(
-                "Authentication",
-                value="Managed server-side secret",
-                disabled=True,
-                key="demo_managed_auth",
-            )
-            st.text_input(
-                "Schema",
-                value=db_cfg.get("schema", "default"),
-                disabled=True,
-                key="demo_managed_schema",
-            )
-
-        st.text_input(
-            "HTTP Path",
-            value=db_cfg.get("http_path", ""),
-            disabled=True,
-            key="demo_managed_http_path",
-        )
-
-        if st.button("Test Databricks connection", key="demo_managed_test"):
-            if is_databricks_configured(settings, "demo"):
-                with st.spinner("Testing Demo Databricks connection..."):
-                    ok, msg = test_connection(mode="demo")
-                (st.success if ok else st.error)(msg)
-            else:
-                st.error(
-                    "Demo Databricks is not configured. The app owner must "
-                    "configure DATABRICKS_HOST, DATABRICKS_TOKEN and "
-                    "DATABRICKS_HTTP_PATH in Streamlit Secrets."
-                )
-
-        return
-
-    # Enterprise remains manually configurable.
+    # Both Demo and Enterprise workspaces are independently configurable.
     c1, c2 = st.columns(2)
 
     with c1:
@@ -137,7 +79,7 @@ def _databricks_workspace_form(settings, mode: str, icon: str, blurb: str):
 
     if st.button("Test connection", key=f"{mode}_test"):
         if is_databricks_configured(settings, mode):
-            with st.spinner("Testing Enterprise workspace connection..."):
+            with st.spinner(f"Testing {mode.title()} workspace connection..."):
                 ok, msg = test_connection(mode=mode)
             (st.success if ok else st.error)(msg)
         else:
@@ -152,9 +94,12 @@ def render():
     settings = load_settings()
 
     # Global application appearance
+    mode_override = st.session_state.pop("dd_settings_mode_override", None)
+    selected_mode = mode_override or settings.get("mode", "demo")
+
     mode_choice = st.radio(
         "App mode", ["Demo", "Enterprise"], horizontal=True,
-        index=1 if settings.get("mode") == "enterprise" else 0,
+        index=1 if selected_mode == "enterprise" else 0,
         help="Demo Mode: your own free-edition workspace + free-tier AI only. "
              "Enterprise Mode: a paid/production workspace + any configured AI provider.",
     )

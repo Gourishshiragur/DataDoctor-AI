@@ -1,0 +1,142 @@
+
+/* DataDoctor-AI Glass UI 2.0 */
+
+@keyframes ddAurora {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+
+@keyframes ddFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(22px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes ddGlow {
+    0%, 100% {
+        filter: drop-shadow(0 0 8px rgba(95,150,255,.15));
+    }
+    50% {
+        filter: drop-shadow(0 0 22px rgba(145,105,255,.35));
+    }
+}
+
+@keyframes ddFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+}
+
+.stApp {
+    background:
+        radial-gradient(
+            ellipse at 15% 15%,
+            rgba(45,91,190,.25),
+            transparent 40%
+        ),
+        radial-gradient(
+            ellipse at 85% 75%,
+            rgba(115,65,190,.20),
+            transparent 40%
+        ),
+        linear-gradient(
+            135deg,
+            #080e1d,
+            #101a31,
+            #0b1020,
+            #15112d
+        ) !important;
+
+    background-size: 180% 180% !important;
+    animation: ddAurora 16s ease-in-out infinite;
+}
+
+.brand-pill {
+    animation: ddFadeUp .65s ease-out both;
+}
+
+.hero-title {
+    animation: ddFadeUp .8s ease-out both;
+}
+
+.hero-title span {
+    animation: ddGlow 5s ease-in-out infinite;
+}
+
+.hero-subtitle {
+    animation: ddFadeUp .95s ease-out both;
+}
+
+.glass-card {
+    animation: ddFadeUp .8s ease-out both;
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.glass-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+        120deg,
+        transparent 15%,
+        rgba(255,255,255,.055) 45%,
+        transparent 75%
+    );
+    transform: translateX(-110%);
+    transition: transform .7s ease;
+    pointer-events: none;
+}
+
+.glass-card:hover::before {
+    transform: translateX(110%);
+}
+
+.glass-card:hover {
+    transform: translateY(-7px);
+    border-color: rgba(120,165,255,.6);
+    box-shadow:
+        0 25px 65px rgba(45,100,220,.18),
+        0 0 25px rgba(100,130,255,.10);
+}
+
+.card-icon {
+    display: inline-block;
+    animation: ddFloat 4.5s ease-in-out infinite;
+}
+
+.glass-card.free {
+    animation-delay: .12s;
+}
+
+.glass-card.enterprise {
+    animation-delay: .24s;
+}
+
+.welcome-footer {
+    animation: ddFadeUp 1.2s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stApp,
+    .brand-pill,
+    .hero-title,
+    .hero-title span,
+    .hero-subtitle,
+    .glass-card,
+    .card-icon,
+    .welcome-footer {
+        animation: none !important;
+    }
+
+    .glass-card,
+    .glass-card::before {
+        transition: none !important;
+    }
+}

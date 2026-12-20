@@ -1,0 +1,343 @@
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from pathlib import Path
+
+import streamlit as st
+
+DB_PATH = Path(__file__).resolve().parents[1] / "database" / "users.db"
+
+
+def _db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    return conn
+
+
+def _hash_password(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    hashed = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, 310000
+    )
+    return salt.hex() + ":" + hashed.hex()
+
+
+def _verify_password(password, stored):
+    try:
+        salt_hex, expected = stored.split(":")
+        actual = _hash_password(password, bytes.fromhex(salt_hex)).split(":")[1]
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def logout():
+    st.session_state.pop("dd_user", None)
+    st.session_state.pop("dd_authenticated", None)
+    st.rerun()
+
+
+
+def render():
+    st.markdown("""
+    <style>
+    [data-testid="stSidebar"] {display:none!important;}
+    header[data-testid="stHeader"] {background:transparent;}
+    .stApp {
+        background:
+          radial-gradient(ellipse at 12% 20%,rgba(35,105,220,.25),transparent 42%),
+          radial-gradient(ellipse at 88% 75%,rgba(123,65,210,.20),transparent 42%),
+          linear-gradient(125deg,#070d1b,#101b32 55%,#090f20);
+        color:#f4f7ff;
+    }
+    .block-container {
+        max-width:1450px!important;
+        padding:2rem 3rem 2rem!important;
+    }
+    .auth-layout-title {
+        color:#a9c6ff;font-size:12px;font-weight:800;
+        letter-spacing:4px;margin-bottom:24px;
+    }
+    .pipeline-heading {
+        font-size:clamp(30px,3.5vw,48px);
+        line-height:1.13;font-weight:850;color:#fff;
+        letter-spacing:-1.5px;margin:20px 0 16px;
+    }
+    .pipeline-heading span {
+        background:linear-gradient(90deg,#65c7ff,#a78bfa);
+        -webkit-background-clip:text;background-clip:text;
+        color:transparent;
+    }
+    .pipeline-description {
+        color:#aab9d2;font-size:15px;line-height:1.8;
+        max-width:520px;margin-bottom:38px;
+    }
+    .pipeline-visual {
+        position:relative;max-width:590px;padding:28px 22px;
+        border:1px solid rgba(150,180,255,.18);
+        border-radius:22px;
+        background:linear-gradient(135deg,rgba(255,255,255,.09),
+                   rgba(255,255,255,.025));
+        backdrop-filter:blur(18px);
+        box-shadow:0 22px 65px rgba(0,0,0,.25);
+        overflow:hidden;
+    }
+    .pipeline-visual:before {
+        content:"";position:absolute;inset:-80%;
+        background:conic-gradient(from 0deg,transparent 0 75%,
+                 rgba(91,165,255,.12),transparent 85%);
+        animation:orbit 12s linear infinite;
+    }
+    @keyframes orbit {to{transform:rotate(360deg)}}
+    .pipeline-flow {
+        position:relative;display:flex;align-items:center;
+        justify-content:space-between;gap:8px;
+    }
+    .pipeline-node {
+        z-index:1;flex:1;text-align:center;padding:17px 5px;
+        border:1px solid rgba(135,175,255,.28);
+        border-radius:15px;background:rgba(10,23,48,.82);
+        box-shadow:0 0 22px rgba(64,130,255,.10);
+        animation:nodePulse 3s ease-in-out infinite;
+    }
+    .pipeline-node:nth-child(3){animation-delay:.5s}
+    .pipeline-node:nth-child(5){animation-delay:1s}
+    .pipeline-node:nth-child(7){animation-delay:1.5s}
+    @keyframes nodePulse {
+        0%,100%{border-color:rgba(135,175,255,.2);transform:translateY(0)}
+        50%{border-color:rgba(100,190,255,.75);transform:translateY(-4px)}
+    }
+    .pipeline-icon {font-size:25px;margin-bottom:8px}
+    .pipeline-label {font-size:11px;color:#dce8ff;font-weight:750}
+    .pipeline-arrow {color:#69baff;font-size:20px;animation:arrowGlow 1.5s infinite}
+    @keyframes arrowGlow {50%{opacity:.35;text-shadow:0 0 12px #69baff}}
+    .pipeline-caption {
+        position:relative;color:#91a8cb;font-size:11px;
+        letter-spacing:2px;margin-top:22px;text-align:center;
+    }
+    .auth-card {
+        max-width:440px;margin:auto;padding:28px 30px;
+        border:1px solid rgba(160,185,255,.23);
+        border-radius:24px;
+        background:linear-gradient(145deg,rgba(255,255,255,.12),
+                   rgba(255,255,255,.045));
+        backdrop-filter:blur(25px);
+        box-shadow:0 25px 75px rgba(0,0,0,.35);
+        animation:authAppear .7s ease both;
+    }
+    @keyframes authAppear {
+        from{opacity:0;transform:translateY(18px)}
+        to{opacity:1;transform:translateY(0)}
+    }
+    .auth-card-title {
+        font-size:29px;font-weight:850;color:#fff;
+        letter-spacing:-.7px;margin:0 0 7px;
+    }
+    .auth-card-subtitle {
+        color:#aab9d2;font-size:13px;margin-bottom:24px;
+    }
+    [data-testid="stTextInput"] label {color:#c9d7ef!important}
+    [data-testid="stTextInput"] input {
+        background:rgba(8,15,30,.68)!important;
+        border:1px solid rgba(160,185,255,.23)!important;
+        border-radius:10px!important;color:white!important;
+    }
+    div.stButton > button {
+        border-radius:11px!important;min-height:43px!important;
+        font-weight:750!important;color:white!important;
+        background:linear-gradient(100deg,#2868d9,#7651d5)!important;
+        border:1px solid rgba(130,165,255,.4)!important;
+        transition:all .2s ease!important;
+    }
+    div.stButton > button:hover {
+        box-shadow:0 8px 28px rgba(80,120,255,.4)!important;
+        transform:translateY(-2px);
+    }
+    .auth-footnote {
+        color:#8fa3c3;text-align:center;font-size:12px;
+        margin-top:18px;
+    }
+    @media(max-width:850px) {
+        .block-container{padding:1.2rem 1rem!important}
+        .pipeline-heading{font-size:32px}
+        .pipeline-visual{padding:18px 10px}
+        .pipeline-node{padding:12px 2px}
+        .pipeline-label{font-size:9px}
+        .pipeline-icon{font-size:20px}
+        .auth-card{padding:24px 20px;margin-top:10px}
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    left, right = st.columns([1.15, 0.85], gap="large")
+
+    with left:
+        st.markdown("""
+        <div style="padding-top:55px">
+          <div class="auth-layout-title">DATADOCTORAI</div>
+          <div class="pipeline-heading">
+            Your data.<br>Connected.<br><span>Under control.</span>
+          </div>
+          <div class="pipeline-description">
+            Monitor, validate and transform your data through an
+            intelligent pipeline experience. From raw sources to
+            trusted business insights.
+          </div>
+          <div class="pipeline-visual">
+            <div class="pipeline-flow">
+              <div class="pipeline-node">
+                <div class="pipeline-icon">??</div>
+                <div class="pipeline-label">SOURCE</div>
+              </div>
+              <div class="pipeline-arrow">?</div>
+              <div class="pipeline-node">
+                <div class="pipeline-icon">??</div>
+                <div class="pipeline-label">BRONZE</div>
+              </div>
+              <div class="pipeline-arrow">?</div>
+              <div class="pipeline-node">
+                <div class="pipeline-icon">??</div>
+                <div class="pipeline-label">SILVER</div>
+              </div>
+              <div class="pipeline-arrow">?</div>
+              <div class="pipeline-node">
+                <div class="pipeline-icon">??</div>
+                <div class="pipeline-label">GOLD</div>
+              </div>
+            </div>
+            <div class="pipeline-caption">
+              DATA IN MOTION &nbsp; ? &nbsp; QUALITY &nbsp; ? &nbsp; INSIGHTS
+            </div>
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with right:
+        st.markdown('<div style="height:85px"></div>', unsafe_allow_html=True)
+
+        with st.container():
+            st.markdown('<div class="auth-card">', unsafe_allow_html=True)
+
+            if st.session_state.get("dd_authenticated"):
+                st.markdown(
+                    '<div class="auth-card-title">Welcome back</div>',
+                    unsafe_allow_html=True
+                )
+                st.markdown(
+                    f'<div class="auth-card-subtitle">'
+                    f'{st.session_state.get("dd_user", "")}</div>',
+                    unsafe_allow_html=True
+                )
+                c1, c2, c3 = st.columns([1, 2, 1])
+                with c2:
+                    if st.button("Continue", key="dd_auth_continue",
+                                 use_container_width=True):
+                        st.session_state["dd_auth_success"] = True
+                        st.rerun()
+                c1, c2, c3 = st.columns([1, 2, 1])
+                with c2:
+                    if st.button("Logout", key="dd_auth_logout",
+                                 use_container_width=True):
+                        logout()
+                st.markdown('</div>', unsafe_allow_html=True)
+                return
+
+            mode = st.session_state.get("dd_auth_mode", "Login")
+            heading = "Create your account" if mode == "Create Account" else "Welcome back"
+            subtitle = ("Register to configure your workspace" if mode == "Create Account"
+                        else "Sign in to access your workspace settings")
+
+            st.markdown(
+                f'<div class="auth-card-title">{heading}</div>'
+                f'<div class="auth-card-subtitle">{subtitle}</div>',
+                unsafe_allow_html=True
+            )
+
+            email = st.text_input(
+                "Email address", key="dd_auth_email"
+            ).strip().lower()
+            password = st.text_input(
+                "Password", type="password", key="dd_auth_password"
+            )
+
+            if mode == "Create Account":
+                confirm = st.text_input(
+                    "Confirm password", type="password",
+                    key="dd_auth_confirm"
+                )
+            else:
+                confirm = ""
+
+            c1, c2, c3 = st.columns([1, 2, 1])
+            with c2:
+                submitted = st.button(
+                    mode, key="dd_auth_submit", use_container_width=True
+                )
+
+            if submitted:
+                if not email or "@" not in email:
+                    st.error("Enter a valid email address.")
+                    return
+
+                if len(password) < 8:
+                    st.error("Password must contain at least 8 characters.")
+                    return
+
+                if mode == "Create Account":
+                    if password != confirm:
+                        st.error("Passwords do not match.")
+                        return
+                    try:
+                        with _db() as conn:
+                            conn.execute(
+                                "INSERT INTO users (email,password_hash) VALUES (?,?)",
+                                (email, _hash_password(password))
+                            )
+                        st.success("Account created. You can now log in.")
+                        st.session_state["dd_auth_mode"] = "Login"
+                        st.rerun()
+                    except sqlite3.IntegrityError:
+                        st.error("An account with this email already exists.")
+                else:
+                    with _db() as conn:
+                        row = conn.execute(
+                            "SELECT password_hash FROM users WHERE email=?",
+                            (email,)
+                        ).fetchone()
+
+                    if row and _verify_password(password, row[0]):
+                        st.session_state["dd_user"] = email
+                        st.session_state["dd_authenticated"] = True
+                        st.session_state["dd_auth_success"] = True
+                        st.success("Login successful.")
+                        st.rerun()
+                    else:
+                        st.error("Incorrect email or password.")
+
+            if mode == "Login":
+                if st.button("Create Account", key="dd_auth_switch_register",
+                             use_container_width=False):
+                    st.session_state["dd_auth_mode"] = "Create Account"
+                    st.rerun()
+            else:
+                if st.button("Back to Login", key="dd_auth_switch_login",
+                             use_container_width=False):
+                    st.session_state["dd_auth_mode"] = "Login"
+                    st.rerun()
+
+            st.markdown(
+                '<div class="auth-footnote">'
+                'Your demo remains available without an account.'
+                '</div></div>',
+                unsafe_allow_html=True
+            )
+

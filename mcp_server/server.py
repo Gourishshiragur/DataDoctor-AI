@@ -152,10 +152,11 @@ def _bounded_json(payload: Any, max_chars: int = 12000) -> Any:
 
 
 @mcp.tool()
-def list_recent_pipeline_runs(limit: int = 20) -> dict:
-    """List recent pipeline executions and their recorded status."""
+def list_recent_pipeline_runs(limit: int = 20, dataset: str | None = None) -> dict:
+    """List recent pipeline executions, optionally filtered by dataset."""
     limit = max(1, min(int(limit), 100))
-    runs = history.get_runs(limit=limit) or []
+    dataset = dataset.strip()[:200] if isinstance(dataset, str) and dataset.strip() else None
+    runs = history.get_runs(limit=limit, dataset=dataset) or []
 
     result = []
     for run in runs:
@@ -179,14 +180,15 @@ def list_recent_pipeline_runs(limit: int = 20) -> dict:
 
 
 @mcp.tool()
-def list_pipeline_incidents(limit: int = 50) -> dict:
+def list_pipeline_incidents(limit: int = 50, dataset: str | None = None) -> dict:
     """List executions with recorded failure or timeout indicators.
 
     These are candidates from local history, not independently confirmed
     live Databricks failures. Use get_databricks_job_status to verify.
     """
     limit = max(1, min(int(limit), 100))
-    runs = history.get_runs(limit=limit) or []
+    dataset = dataset.strip()[:200] if isinstance(dataset, str) and dataset.strip() else None
+    runs = history.get_runs(limit=limit, dataset=dataset) or []
 
     incidents = []
     for run in runs:
@@ -310,6 +312,37 @@ def get_data_quality_summary(run_id: str) -> dict:
     })
 
 @mcp.tool()
+def get_dataset_quality_history(dataset: str, limit: int = 100) -> dict:
+    """Summarize recent recorded quality checks for one dataset."""
+    dataset = str(dataset or "").strip()[:200]
+    if not dataset:
+        raise ValueError("Dataset is required.")
+
+    checks = history.get_dataset_quality_checks(dataset, limit=limit) or []
+    passed = sum(1 for check in checks if check.get("passed"))
+    failed = len(checks) - passed
+
+    by_layer = {}
+    for check in checks:
+        layer = str(check.get("layer") or "unknown").lower()
+        stats = by_layer.setdefault(layer, {"checks": 0, "passed": 0, "failed": 0})
+        stats["checks"] += 1
+        stats["passed" if check.get("passed") else "failed"] += 1
+
+    return _bounded_json({
+        "dataset": dataset,
+        "checks_recorded": len(checks),
+        "passed": passed,
+        "failed": failed,
+        "score": round(100 * passed / len(checks), 2) if checks else None,
+        "coverage_available": bool(checks),
+        "by_layer": by_layer,
+        "recent_checks": checks[:30],
+        "notice": "Only recorded quality checks are included; missing checks do not imply success."
+    })
+
+
+@mcp.tool()
 def get_databricks_job_status(run_id: str) -> dict:
     """Check live Databricks job status using a local DataDoctorAI run ID."""
     dbx_run_id, mode = _databricks_reference(run_id)
@@ -407,16 +440,26 @@ def list_ingestion_events(
 
 
 @mcp.tool()
-def list_available_tables(layer: str) -> dict:
-    """List table names currently discoverable in one pipeline layer."""
+def list_available_tables(layer: str, dataset: str = "") -> dict:
+    """List discoverable tables in one pipeline layer, optionally scoped to a dataset."""
     layer = str(layer or "").strip().lower()
+    dataset = str(dataset or "").strip().lower()
+
     if layer not in {"bronze", "silver", "gold"}:
         raise ValueError("Layer must be bronze, silver or gold.")
 
     from storage import router
 
     tables = router.list_tables(layer)
-    return _bounded_json({"layer": layer, "count": len(tables), "tables": tables[:200]})
+    if dataset:
+        tables = [name for name in tables if str(name).strip().lower() == dataset]
+
+    return _bounded_json({
+        "layer": layer,
+        "dataset": dataset or None,
+        "count": len(tables),
+        "tables": tables[:200],
+    })
 
 
 if __name__ == "__main__":

@@ -230,7 +230,7 @@ def recover_stale_events():
 
 
 
-DBX_MODE = "demo"
+# Removed duplicate hardcoded DBX_MODE override.
 
 
 def _build_jsonl(rows):

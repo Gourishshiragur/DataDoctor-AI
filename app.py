@@ -13,7 +13,7 @@ import textwrap
 from config.demo import DEMO_MODE_NOTICE
 from config.settings import current_mode, get_feature_flags, load_settings, save_settings
 from storage.router import describe_configuration
-from ui import About, BusinessAI, Dashboard, Monitor, PipelineStudio, Replay, Settings, live_status_server
+from ui import About, Auth, BusinessAI, Dashboard, Monitor, PipelineStudio, Replay, Settings, Welcome, live_status_server
 
 
 def _inject_global_theme(theme="dark"):
@@ -52,6 +52,51 @@ def _inject_global_theme(theme="dark"):
     [data-testid="stSidebar"] {
         background: var(--dd-surface) !important;
         border-right: 1px solid var(--dd-border);
+    }
+
+    /* Modern buttons: styling only, preserve native dimensions and position */
+    .stButton > button,
+    .stDownloadButton > button {
+        border-radius: 10px !important;
+        font-weight: 650 !important;
+        transition: background-color .18s ease, box-shadow .18s ease,
+                    border-color .18s ease !important;
+        box-shadow: 0 2px 7px rgba(0,0,0,.12) !important;
+    }
+
+    .stButton > button:hover,
+    .stDownloadButton > button:hover {
+        border-color: var(--dd-accent) !important;
+        box-shadow: 0 4px 12px rgba(37,99,235,.20) !important;
+    }
+
+    /* Modern appearance selector */
+    [data-testid="stSegmentedControl"] {
+        border-radius: 12px !important;
+        padding: 4px !important;
+        border: 1px solid var(--dd-border) !important;
+        background: var(--dd-surface) !important;
+    }
+
+    [data-testid="stSegmentedControl"] button {
+        border-radius: 9px !important;
+        font-weight: 650 !important;
+    }
+
+    /* Upload button: colour only; never alter native layout or position */
+    [data-testid="stFileUploader"] button {
+        background-color: #0284C7 !important;
+        color: #FFFFFF !important;
+        -webkit-text-fill-color: #FFFFFF !important;
+        border: 1px solid #38BDF8 !important;
+        border-radius: 9px !important;
+        font-weight: 700 !important;
+        box-shadow: 0 2px 7px rgba(0,0,0,.12) !important;
+    }
+
+    [data-testid="stFileUploader"] button:hover {
+        background-color: #0369A1 !important;
+        border-color: #7DD3FC !important;
     }
 
     .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
@@ -113,7 +158,57 @@ def _inject_global_theme(theme="dark"):
         .dd-subtitle, .dd-kpi-label, .dd-kpi-meta, .flow-count {
             color: #5B667A !important;
         }
-        """
+        
+        /* Light-mode button colours: correct on initial render, not just hover. */
+        .stButton > button,
+        .stDownloadButton > button,
+        [data-testid="stFormSubmitButton"] button {
+            background: #EEF4FF !important;
+            color: #172033 !important;
+            border: 1px solid #C6D5EA !important;
+            font-weight: 650 !important;
+        }
+
+        .stButton > button[kind="primary"],
+        .stButton > button[data-testid="stBaseButton-primary"],
+        [data-testid="stFormSubmitButton"] button[kind="primary"] {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            border: 1px solid #1D4ED8 !important;
+        }
+
+        .stButton > button:not(:disabled):hover,
+        .stDownloadButton > button:not(:disabled):hover,
+        [data-testid="stFormSubmitButton"] button:not(:disabled):hover {
+            background: #DCE9FF !important;
+            color: #12336B !important;
+            border-color: #2563EB !important;
+            box-shadow: 0 4px 14px rgba(37,99,235,.20) !important;
+        }
+
+        .stButton > button[kind="primary"]:not(:disabled):hover,
+        .stButton > button[data-testid="stBaseButton-primary"]:not(:disabled):hover {
+            background: #1D4ED8 !important;
+            color: #FFFFFF !important;
+        }
+
+        .stButton > button:focus-visible,
+        .stDownloadButton > button:focus-visible,
+        [data-testid="stFormSubmitButton"] button:focus-visible {
+            outline: 3px solid rgba(37,99,235,.35) !important;
+            outline-offset: 2px !important;
+        }
+
+        .stButton > button:disabled,
+        .stDownloadButton > button:disabled,
+        [data-testid="stFormSubmitButton"] button:disabled {
+            background: #E5EAF1 !important;
+            color: #7B8798 !important;
+            border-color: #D5DDE8 !important;
+            box-shadow: none !important;
+            opacity: .75;
+        }
+"""
 
     values = {
         "__SCHEME__": "light" if light else "dark",
@@ -166,13 +261,31 @@ appearance = settings.setdefault("appearance", {"theme": "dark"})
 theme = str(appearance.get("theme", "dark")).lower()
 _inject_global_theme(theme)
 
+monitor_page = st.Page(
+    Monitor.render, title="Monitor", icon="🛰️", url_path="monitor"
+)
+
+dashboard_page = st.Page(
+    Dashboard.render, title="Dashboard",
+    icon=":material/dashboard:", url_path="dashboard"
+)
+settings_page = st.Page(
+    Settings.render, title="Settings",
+    icon=":material/settings:", url_path="settings"
+)
+auth_page = st.Page(
+    Auth.render, title="Login", icon=":material/lock:", url_path="login"
+)
+
 all_pages = [
-    ("dashboard", st.Page(Dashboard.render, title="Dashboard", icon="📊", url_path="dashboard")),
+    (None, st.Page(Welcome.render, title="Welcome", icon=":material/home:", url_path="welcome")),
+    (None, auth_page),
+    ("dashboard", dashboard_page),
     ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon="🧪", url_path="pipeline-studio")),
     ("business_ai", st.Page(BusinessAI.render, title="Business AI", icon="🤖", url_path="business-ai")),
-    ("pipeline_monitor", st.Page(Monitor.render, title="Monitor", icon="🛰️", url_path="monitor")),
+    ("pipeline_monitor", monitor_page),
     (None, st.Page(Replay.render, title="Replay", icon="⏪", url_path="replay")),
-    (None, st.Page(Settings.render, title="Settings", icon="⚙️", url_path="settings")),
+    (None, settings_page),
     (None, st.Page(About.render, title="About", icon="ℹ️", url_path="about")),
 ]
 # feature flag of None = always shown (Replay/Settings/About aren't gate-able — you
@@ -183,14 +296,20 @@ with st.sidebar:
 
     st.markdown("### Appearance")
 
-    dark_enabled = st.toggle(
-        "Dark Mode",
-        value=(theme != "light"),
-        key="dd_sidebar_theme_toggle",
-        help="Switch between dark and light appearance across all pages.",
+    appearance_choice = st.segmented_control(
+        "Choose appearance",
+        options=["Dark", "Light"],
+        default="Dark" if theme == "dark" else "Light",
+        key="dd_sidebar_theme_choice",
+        selection_mode="single",
+        label_visibility="visible",
     )
 
-    selected_theme = "dark" if dark_enabled else "light"
+    selected_theme = (
+        appearance_choice.lower()
+        if appearance_choice
+        else theme
+    )
 
     if selected_theme != theme:
         settings["appearance"]["theme"] = selected_theme
@@ -419,4 +538,24 @@ with st.sidebar:
 
 
 nav = st.navigation(pages)
+
+welcome_action = st.session_state.pop("dd_welcome_action", None)
+
+if welcome_action == "demo":
+    st.session_state["dd_auth_target"] = None
+    st.switch_page(dashboard_page)
+elif welcome_action in ("free", "enterprise"):
+    st.session_state["dd_auth_target"] = welcome_action
+    st.session_state["dd_auth_mode"] = "Login"
+    st.switch_page(auth_page)
+
+if st.session_state.pop("dd_auth_success", False):
+    target = st.session_state.pop("dd_auth_target", None)
+    if target in ("free", "enterprise"):
+        st.session_state["dd_settings_mode_override"] = target
+        st.switch_page(settings_page)
+
+if st.session_state.pop("dd_navigate_to_monitor", False):
+    st.switch_page(monitor_page)
+
 nav.run()

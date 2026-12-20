@@ -1,0 +1,430 @@
+import json
+import re
+import time
+import sqlite3
+import traceback
+from collections import defaultdict
+
+import pandas as pd
+
+from ingestion.event_store import DB_PATH, initialize
+from database import history
+from pipeline import bronze, silver, gold
+from storage import router
+
+
+BATCH_SIZE = 100
+POLL_SECONDS = 1
+MAX_ATTEMPTS = 3
+
+
+def claim_batch(limit=BATCH_SIZE):
+    initialize()
+
+    con = sqlite3.connect(str(DB_PATH), timeout=30)
+    con.row_factory = sqlite3.Row
+
+    try:
+        con.execute("BEGIN IMMEDIATE")
+
+        rows = con.execute("""
+            SELECT *
+            FROM ingestion_events
+            WHERE status = 'pending'
+            ORDER BY id
+            LIMIT ?
+        """, (limit,)).fetchall()
+
+        if not rows:
+            con.commit()
+            return []
+
+        ids = [row["id"] for row in rows]
+        placeholders = ",".join("?" for _ in ids)
+
+        con.execute(f"""
+            UPDATE ingestion_events
+            SET status='processing',
+                attempts=attempts+1,
+                updated_at=?
+            WHERE id IN ({placeholders})
+        """, [time.time(), *ids])
+
+        claimed = con.execute(f"""
+            SELECT *
+            FROM ingestion_events
+            WHERE id IN ({placeholders})
+            ORDER BY id
+        """, ids).fetchall()
+
+        con.commit()
+        return [dict(row) for row in claimed]
+
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def mark_processed(rows, run_id):
+    ids = [row["id"] for row in rows]
+    if not ids:
+        return
+
+    placeholders = ",".join("?" for _ in ids)
+    now = time.time()
+
+    con = sqlite3.connect(str(DB_PATH), timeout=30)
+    try:
+        con.execute(f"""
+            UPDATE ingestion_events
+            SET status='processed',
+                batch_run_id=?,
+                processed_at=?,
+                updated_at=?,
+                error=NULL
+            WHERE id IN ({placeholders})
+        """, [run_id, now, now, *ids])
+        con.commit()
+    finally:
+        con.close()
+
+
+def mark_failed(rows, error, retryable=True):
+    now = time.time()
+
+    con = sqlite3.connect(str(DB_PATH), timeout=30)
+
+    try:
+        for row in rows:
+            should_retry = (
+                retryable and row["attempts"] < MAX_ATTEMPTS
+            )
+
+            status = "pending" if should_retry else "failed"
+
+            con.execute("""
+                UPDATE ingestion_events
+                SET status=?,
+                    updated_at=?,
+                    error=?
+                WHERE id=?
+            """, (
+                status,
+                now,
+                str(error)[:2000],
+                row["id"],
+            ))
+
+        con.commit()
+    finally:
+        con.close()
+
+
+def recover_stale_events():
+    now = time.time()
+
+    con = sqlite3.connect(str(DB_PATH), timeout=30)
+
+    try:
+        cursor = con.execute("""
+            UPDATE ingestion_events
+            SET status='pending',
+                updated_at=?,
+                error='Recovered stale processing claim'
+            WHERE status='processing'
+              AND updated_at < ?
+        """, (now, now - 900))
+
+        con.commit()
+        return cursor.rowcount
+    finally:
+        con.close()
+
+
+def flatten_payload(payload, prefix=""):
+    result = {}
+
+    for key, value in payload.items():
+        key = re.sub(r"[^a-zA-Z0-9_]", "_", str(key))
+        name = f"{prefix}_{key}" if prefix else key
+
+        if isinstance(value, dict):
+            result.update(flatten_payload(value, name))
+
+        elif isinstance(value, list):
+            result[name] = json.dumps(
+                value, ensure_ascii=False, default=str
+            )
+
+        else:
+            result[name] = value
+
+    return result
+
+
+def build_dataframe(rows):
+    records = []
+
+    for row in rows:
+        payload = json.loads(row["payload_json"])
+
+        record = {
+            "_source_event_id": row["event_id"],
+            "_source": row["source"],
+            "_event_type": row["event_type"],
+            "_event_timestamp": row["event_timestamp"],
+            "_schema_version": row["schema_version"],
+            "_payload_json": row["payload_json"],
+        }
+
+        flattened = flatten_payload(payload)
+
+        for key, value in flattened.items():
+            record[f"payload_{key}"] = value
+
+        records.append(record)
+
+    frame = pd.DataFrame(records)
+
+    # Avoid mixed Python object types causing DuckDB conversion errors.
+    for column in frame.columns:
+        values = [
+            value for value in frame[column].tolist()
+            if value is not None
+            and not (
+                isinstance(value, float)
+                and pd.isna(value)
+            )
+        ]
+
+        types = {type(value) for value in values}
+
+        if str in types and any(
+            t in types for t in (int, float, bool)
+        ):
+            frame[column] = frame[column].map(
+                lambda value: (
+                    None if pd.isna(value) else str(value)
+                )
+            )
+
+    return frame
+
+
+def assert_local_backend():
+    settings = router.load_settings()
+    mode = router.current_mode(settings)
+    status = router.get_last_status() or {}
+
+    if mode != "demo":
+        raise RuntimeError(
+            "Streaming worker requires Demo Mode for this local test."
+        )
+
+    actual = status.get("actual_backend")
+
+    if actual and actual != "duckdb":
+        raise RuntimeError(
+            f"Expected DuckDB, but router reports {actual}."
+        )
+
+
+def process_dataset(dataset, rows):
+    run_id = history.new_run(dataset)
+
+    event_sources = sorted({
+        row["source"] for row in rows
+    })
+
+    summary = {
+        "engine": "local_micro_batch",
+        "backend": "duckdb",
+        "mode": "demo",
+        "dataset": dataset,
+        "source": event_sources,
+        "event_count": len(rows),
+        "schema_versions": sorted({
+            row["schema_version"] for row in rows
+        }),
+    }
+
+    try:
+        assert_local_backend()
+
+        history.mark_running(run_id, summary)
+
+        history.log_event(
+            run_id,
+            "ingestion",
+            f"Processing {len(rows)} incoming events",
+        )
+
+        frame = build_dataframe(rows)
+
+        history.log_event(
+            run_id,
+            "bronze",
+            "Writing incoming events to Bronze",
+        )
+
+        bronze_df = bronze.ingest(
+            frame,
+            dataset,
+            run_id=run_id,
+        )
+
+        assert_local_backend()
+
+        history.log_event(
+            run_id,
+            "silver",
+            "Running quality checks and Silver transformations",
+        )
+
+        silver_result = silver.process(
+            bronze_df,
+            dataset,
+            run_id,
+            explain=True,
+        )
+
+        assert_local_backend()
+
+        quality_score = silver_result["quality_score"]
+
+        summary.update({
+            "quality_score": quality_score,
+            "below_minimum": silver_result["below_minimum"],
+            "bronze_rows": len(bronze_df),
+            "silver_rows": len(silver_result["df"]),
+            "repair_actions": len(silver_result["repair_actions"]),
+        })
+
+        if silver_result["below_minimum"]:
+            message = (
+                f"Silver quality gate blocked Gold. "
+                f"Quality score: {quality_score}"
+            )
+
+            history.log_event(
+                run_id, "quality", message, level="warning"
+            )
+
+            history.finish_run(
+                run_id, "failed", summary
+            )
+
+            mark_failed(rows, message, retryable=False)
+
+            print(f"[QUALITY BLOCKED] {dataset} | {run_id}")
+            return False
+
+        history.log_event(
+            run_id,
+            "gold",
+            "Building business aggregates",
+        )
+
+        gold_result = gold.build(
+            silver_result["df"],
+            dataset,
+            run_id,
+        )
+
+        assert_local_backend()
+
+        summary.update({
+            "gold_rows": len(gold_result["df"]),
+            "kpis": gold_result["kpis"],
+        })
+
+        history.log_event(
+            run_id,
+            "gold",
+            "Gold aggregation completed",
+        )
+
+        history.finish_run(
+            run_id, "success", summary
+        )
+
+        mark_processed(rows, run_id)
+
+        print(
+            f"[SUCCESS] Dataset={dataset} "
+            f"Events={len(rows)} "
+            f"Run={run_id} "
+            f"Quality={quality_score}"
+        )
+
+        return True
+
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+
+        traceback.print_exc()
+
+        try:
+            history.log_event(
+                run_id,
+                "ingestion",
+                error,
+                level="error",
+            )
+            history.finish_run(
+                run_id,
+                "failed",
+                {**summary, "error": error},
+            )
+        except Exception:
+            traceback.print_exc()
+
+        mark_failed(rows, error, retryable=True)
+
+        print(f"[FAILED] Dataset={dataset} Run={run_id}: {error}")
+
+        return False
+
+
+def main():
+    initialize()
+
+    recovered = recover_stale_events()
+
+    print("=" * 65)
+    print("DATADOCTORAI CONTINUOUS MICRO-BATCH WORKER")
+    print("Backend: DuckDB")
+    print("Batch size:", BATCH_SIZE)
+    print("Poll interval:", POLL_SECONDS, "seconds")
+    print("Recovered stale events:", recovered)
+    print("=" * 65)
+
+    while True:
+        try:
+            rows = claim_batch()
+
+            if not rows:
+                time.sleep(POLL_SECONDS)
+                continue
+
+            groups = defaultdict(list)
+
+            for row in rows:
+                groups[row["dataset"]].append(row)
+
+            for dataset, dataset_rows in groups.items():
+                process_dataset(dataset, dataset_rows)
+
+        except KeyboardInterrupt:
+            print("\nWorker stopped.")
+            break
+
+        except Exception:
+            traceback.print_exc()
+            time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()

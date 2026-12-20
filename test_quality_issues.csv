@@ -1,0 +1,8 @@
+customer_id,name,age,amount,city
+1,Rahul,25,1000,Bangalore
+2,,30,2000,Mysore
+3,Arun,-5,1500,Bangalore
+4,Priya,28,-500,Hubli
+5,Ravi,200,3000,Mysore
+5,Ravi,200,3000,Mysore
+6,Meena,,2500,Bangalore

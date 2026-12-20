@@ -25,6 +25,8 @@ def test_approved_proposal_can_be_executed(isolated_db):
         approval_id, "approved", "admin", "Reviewed proposal"
     )
 
+    assert history.claim_repair_execution(approval_id, actor="admin")
+
     assert history.finish_repair_proposal(
         approval_id, True, {"rows_changed": 10}
     )

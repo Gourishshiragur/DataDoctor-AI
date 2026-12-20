@@ -364,12 +364,19 @@ def reconcile_stale_runs(max_running_seconds: int = 900) -> int:
     return changed
 
 
-def get_runs(limit: int = 50):
+def get_runs(limit: int = 50, dataset: str | None = None):
     con = _conn()
-    rows = con.execute(
-        "SELECT run_id, dataset, started_at, finished_at, status, summary FROM runs ORDER BY started_at DESC LIMIT ?",
-        (limit,),
-    ).fetchall()
+    query = "SELECT run_id, dataset, started_at, finished_at, status, summary FROM runs"
+    params = []
+
+    if dataset:
+        query += " WHERE LOWER(dataset) = LOWER(?)"
+        params.append(dataset.strip())
+
+    query += " ORDER BY started_at DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 100)))
+
+    rows = con.execute(query, params).fetchall()
     con.close()
     cols = ["run_id", "dataset", "started_at", "finished_at", "status", "summary"]
     return [dict(zip(cols, r)) for r in rows]
@@ -426,6 +433,42 @@ def get_quality_checks(run_id: str):
         d["details"] = json.loads(d["details"]) if d["details"] else {}
         out.append(d)
     return out
+
+
+
+def get_dataset_quality_checks(dataset: str, limit: int = 100):
+    """Return recent quality checks scoped to one dataset."""
+    dataset = str(dataset or "").strip()
+    if not dataset:
+        return []
+
+    con = _conn()
+    rows = con.execute(
+        """
+        SELECT q.run_id, r.dataset, r.started_at, q.ts,
+               q.check_name, q.layer, q.passed, q.details
+        FROM quality_checks q
+        INNER JOIN runs r ON r.run_id = q.run_id
+        WHERE LOWER(r.dataset) = LOWER(?)
+        ORDER BY q.ts DESC
+        LIMIT ?
+        """,
+        (dataset, max(1, min(int(limit), 500))),
+    ).fetchall()
+    con.close()
+
+    cols = [
+        "run_id", "dataset", "started_at", "ts",
+        "check_name", "layer", "passed", "details"
+    ]
+    result = []
+    for row in rows:
+        item = dict(zip(cols, row))
+        item["passed"] = bool(item["passed"])
+        item["details"] = json.loads(item["details"]) if item["details"] else {}
+        result.append(item)
+
+    return result
 
 
 def get_repairs(run_id: Optional[str] = None):
@@ -692,9 +735,44 @@ def decide_repair_proposal(approval_id: str, decision: str, decided_by: str,
         con.close()
 
 
+def claim_repair_execution(approval_id: str, actor: str = "system") -> bool:
+    """Atomically claim an approved repair for a single executor."""
+    approval_id = str(approval_id).strip()
+    if not approval_id:
+        raise ValueError("approval_id is required")
+
+    now = time.time()
+    con = _conn()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        cursor = con.execute(
+            """
+            UPDATE repair_proposals
+            SET status='executing'
+            WHERE approval_id=? AND status='approved'
+            """,
+            (approval_id,),
+        )
+        if cursor.rowcount == 1:
+            con.execute(
+                """
+                INSERT INTO audit_log (ts, actor, action, target, details)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (now, actor, "repair_execution_started", approval_id, "{}"),
+            )
+        con.commit()
+        return cursor.rowcount == 1
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
 def finish_repair_proposal(approval_id: str, success: bool,
                            execution_summary: Optional[dict] = None) -> bool:
-    """Record execution only for an approved proposal."""
+    """Finish a repair only when its execution has been claimed."""
     status = "executed" if success else "failed"
     now = time.time()
     con = _conn()
@@ -704,7 +782,7 @@ def finish_repair_proposal(approval_id: str, success: bool,
             """
             UPDATE repair_proposals
             SET status=?, executed_at=?, execution_summary=?
-            WHERE approval_id=? AND status='approved'
+            WHERE approval_id=? AND status='executing'
             """,
             (status, now, json.dumps(execution_summary or {}, default=str), approval_id),
         )

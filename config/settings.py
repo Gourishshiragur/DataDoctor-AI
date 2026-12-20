@@ -171,8 +171,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         },
         "rag": {"top_k": 5},
         "agentic": {
-            "max_tool_calls": 5,
-            "max_plan_steps": 4,
+            "max_tool_calls": 8,
+            "max_plan_steps": 8,
             "max_followup_steps": 1,
             "enable_model_followup": True,
             "ollama_timeout_seconds": 240,

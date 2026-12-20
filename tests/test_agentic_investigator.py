@@ -195,3 +195,53 @@ def test_local_model_followup_is_opt_in(monkeypatch):
     monkeypatch.setattr(agent, "_execute_steps", lambda *args, **kwargs: [])
     result = agent.investigate("Check current pipeline status", tool_executor=lambda *_: {})
     assert result["synthesis_mode"] == "model_assisted"
+
+def test_investigator_reconciles_model_claims_with_live_mcp_evidence(monkeypatch):
+    monkeypatch.setattr(
+        agent, "_model_json",
+        lambda *_args: ({"steps": []}, "ollama", None),
+    )
+    monkeypatch.setattr(
+        agent, "_model_text",
+        lambda *_args: (
+            "No recent successful pipeline runs for Ecommerce. "
+            "There are 2 failed Ecommerce ingestion events.",
+            "ollama",
+            None,
+        ),
+    )
+    monkeypatch.setattr(agent, "_collect_rag", lambda *_args: [])
+
+    def fake_executor(name, arguments):
+        if name == "list_recent_pipeline_runs":
+            return {
+                "count": 3,
+                "runs": [
+                    {"run_id": "a1234567", "dataset": "ecommerce", "status": "success"},
+                    {"run_id": "b1234567", "dataset": "ecommerce", "status": "success"},
+                    {"run_id": "c1234567", "dataset": "ecommerce", "status": "success"},
+                ],
+            }
+        if name == "list_ingestion_events":
+            return {"count": 0, "events": []}
+        if name == "get_ingestion_queue_status":
+            return {
+                "total_events": 13,
+                "by_status": {"processed": 11, "failed": 2},
+            }
+        return {"count": 0, "incidents": []}
+
+    result = agent.investigate(
+        "Investigate Ecommerce pipeline runs and ingestion events",
+        selected_dataset="ecommerce",
+        tool_executor=fake_executor,
+    )
+
+    answer = result["answer"]
+    assert "No recent successful pipeline runs" not in answer
+    assert "2 failed Ecommerce ingestion events" not in answer
+    assert "Recent executions returned: 3" in answer
+    assert "Successful executions: 3" in answer
+    assert "Dataset-scoped ingestion events returned: 0" in answer
+    assert "Global ingestion queue (all datasets)" in answer
+    assert "2 failed" in answer

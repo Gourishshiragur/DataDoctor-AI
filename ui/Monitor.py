@@ -649,6 +649,19 @@ def render():
             for r in runs
         }
 
+        pending_run_id = st.session_state.pop("dd_pending_monitor_run", None)
+
+        if pending_run_id:
+            matching_label = next(
+                (
+                    label for label, run in options.items()
+                    if str(run.get("run_id")) == str(pending_run_id)
+                ),
+                None,
+            )
+            if matching_label:
+                st.session_state["monitor_repair_run"] = matching_label
+
         selected_label = st.selectbox(
             "Failed pipeline run",
             list(options.keys()),

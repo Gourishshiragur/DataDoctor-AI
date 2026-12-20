@@ -67,11 +67,11 @@ Be specific, concise and transparent about uncertainty.
 TOOL_CATALOG: dict[str, dict[str, Any]] = {
     "list_recent_pipeline_runs": {
         "description": "List recent pipeline runs, dataset names, statuses and safe run summaries.",
-        "arguments": {"limit": "integer 1-100; optional"},
+        "arguments": {"limit": "integer 1-100; optional", "dataset": "dataset name; optional"},
     },
     "list_pipeline_incidents": {
         "description": "List locally recorded failed or suspicious runs; these are not necessarily live verified.",
-        "arguments": {"limit": "integer 1-100; optional"},
+        "arguments": {"limit": "integer 1-100; optional", "dataset": "dataset name; optional"},
     },
     "get_execution_details": {
         "description": "Read one local run's summary, events, quality checks, repairs, lineage and backend evidence.",
@@ -80,6 +80,14 @@ TOOL_CATALOG: dict[str, dict[str, Any]] = {
     "get_data_quality_summary": {
         "description": "Summarize recorded data-quality checks, failed checks and repairs for one execution.",
         "arguments": {"run_id": "existing local DataDoctorAI run ID; required"},
+    },
+    "get_dataset_quality_history": {
+        "description": "Summarize recent recorded quality checks for one dataset, including pass/fail counts and layer coverage.",
+        "arguments": {"dataset": "dataset name; required", "limit": "integer 1-500; optional"},
+    },
+    "get_dataset_quality_history": {
+        "description": "Summarize recent recorded quality checks for one dataset, including pass/fail counts and layer coverage.",
+        "arguments": {"dataset": "dataset name; required", "limit": "integer 1-500; optional"},
     },
     "get_databricks_job_status": {
         "description": "Read live Databricks status for a local run that has a recorded Databricks run ID.",
@@ -99,7 +107,7 @@ TOOL_CATALOG: dict[str, dict[str, Any]] = {
     },
     "list_available_tables": {
         "description": "List currently discoverable tables in the Bronze, Silver or Gold layer.",
-        "arguments": {"layer": "bronze|silver|gold; required"},
+        "arguments": {"layer": "bronze|silver|gold; required", "dataset": "dataset name; optional"},
     },
 }
 
@@ -144,15 +152,17 @@ def _validate_step(step: Any) -> dict | None:
         return None
 
     allowed = {
-        "list_recent_pipeline_runs": {"limit"},
-        "list_pipeline_incidents": {"limit"},
+        "list_recent_pipeline_runs": {"limit", "dataset"},
+        "list_pipeline_incidents": {"limit", "dataset"},
         "get_execution_details": {"run_id"},
         "get_data_quality_summary": {"run_id"},
+        "get_dataset_quality_history": {"dataset", "limit"},
+        "get_dataset_quality_history": {"dataset", "limit"},
         "get_databricks_job_status": {"run_id"},
         "get_databricks_job_output": {"run_id", "max_chars"},
         "get_ingestion_queue_status": set(),
         "list_ingestion_events": {"status", "dataset", "limit"},
-        "list_available_tables": {"layer"},
+        "list_available_tables": {"layer", "dataset"},
     }[tool]
     if set(args) - allowed:
         return None
@@ -164,6 +174,11 @@ def _validate_step(step: Any) -> dict | None:
         except (TypeError, ValueError):
             return None
         normalized["limit"] = max(1, min(requested_limit, 100))
+        if tool in {"list_recent_pipeline_runs", "list_pipeline_incidents"} and args.get("dataset") is not None:
+            dataset = args["dataset"]
+            if not isinstance(dataset, str) or not dataset.strip():
+                return None
+            normalized["dataset"] = dataset.strip()[:200]
     elif tool in {
         "get_execution_details",
         "get_data_quality_summary",
@@ -180,6 +195,26 @@ def _validate_step(step: Any) -> dict | None:
             except (TypeError, ValueError):
                 return None
             normalized["max_chars"] = max(1000, min(requested_chars, 20000))
+    elif tool == "get_dataset_quality_history":
+        dataset = str(args.get("dataset", "")).strip()
+        if not dataset or len(dataset) > 200 or any(ord(ch) < 32 for ch in dataset):
+            return None
+        try:
+            requested_limit = int(args.get("limit", 100))
+        except (TypeError, ValueError):
+            return None
+        normalized["dataset"] = dataset
+        normalized["limit"] = max(1, min(requested_limit, 500))
+    elif tool == "get_dataset_quality_history":
+        dataset = str(args.get("dataset", "")).strip()
+        if not dataset or len(dataset) > 200 or any(ord(ch) < 32 for ch in dataset):
+            return None
+        try:
+            requested_limit = int(args.get("limit", 100))
+        except (TypeError, ValueError):
+            return None
+        normalized["dataset"] = dataset
+        normalized["limit"] = max(1, min(requested_limit, 500))
     elif tool == "list_ingestion_events":
         status = str(args.get("status", "")).strip().lower()
         if status and status not in {"pending", "processing", "processed", "failed"}:
@@ -201,6 +236,9 @@ def _validate_step(step: Any) -> dict | None:
         if layer not in {"bronze", "silver", "gold"}:
             return None
         normalized["layer"] = layer
+        dataset = str(args.get("dataset", "")).strip()
+        if dataset:
+            normalized["dataset"] = dataset[:200]
 
     return {
         "tool": tool,
@@ -213,11 +251,9 @@ def _tool_key(step: dict) -> str:
     """Deduplicate semantically equivalent reads, not only identical JSON args."""
     tool = step["tool"]
     args = step["arguments"]
-    if tool in {
-        "list_recent_pipeline_runs",
-        "list_pipeline_incidents",
-        "get_ingestion_queue_status",
-    }:
+    if tool in {"list_recent_pipeline_runs", "list_pipeline_incidents"}:
+        return tool + ":" + str(args.get("dataset") or "*")
+    if tool == "get_ingestion_queue_status":
         return tool
     if tool == "list_ingestion_events":
         identity = {key: args.get(key) for key in ("status", "dataset")}
@@ -418,11 +454,21 @@ def _deterministic_steps(question: str, selected_dataset: str | None) -> list[di
 
     else:
         # Broad discovery is appropriate when no specific run was supplied.
+        run_args = {"limit": 15}
+        if selected_dataset:
+            run_args["dataset"] = selected_dataset
         steps.append({
             "tool": "list_recent_pipeline_runs",
-            "arguments": {"limit": 15},
-            "purpose": "Establish recent pipeline activity.",
+            "arguments": run_args,
+            "purpose": f"Establish recent pipeline activity for {selected_dataset}." if selected_dataset else "Establish recent pipeline activity.",
         })
+
+        if selected_dataset:
+            steps.append({
+                "tool": "get_dataset_quality_history",
+                "arguments": {"dataset": selected_dataset, "limit": 100},
+                "purpose": f"Inspect recorded quality checks for {selected_dataset}.",
+            })
 
         incident_terms = (
             "fail", "error", "incident", "broken", "stuck",
@@ -431,8 +477,8 @@ def _deterministic_steps(question: str, selected_dataset: str | None) -> list[di
         if any(term in q for term in incident_terms):
             steps.append({
                 "tool": "list_pipeline_incidents",
-                "arguments": {"limit": 30},
-                "purpose": "Find recorded failure and timeout candidates.",
+                "arguments": {"limit": 30, **({"dataset": selected_dataset} if selected_dataset else {})},
+                "purpose": "Find recorded failure and timeout candidates for the selected dataset.",
             })
 
         ingestion_terms = (
@@ -441,6 +487,8 @@ def _deterministic_steps(question: str, selected_dataset: str | None) -> list[di
         )
         if any(term in q for term in ingestion_terms):
             event_args = {"limit": 30}
+            if selected_dataset:
+                event_args["dataset"] = selected_dataset
             if any(term in q for term in ("fail", "error", "incident", "missing", "loss", "lost")):
                 event_args["status"] = "failed"
 
@@ -464,16 +512,10 @@ def _deterministic_steps(question: str, selected_dataset: str | None) -> list[di
             for layer in ("bronze", "silver", "gold"):
                 steps.append({
                     "tool": "list_available_tables",
-                    "arguments": {"layer": layer},
+                    "arguments": {"layer": layer, **({"dataset": selected_dataset} if selected_dataset else {})},
                     "purpose": f"Check table availability in {layer.title()}.",
                 })
 
-        if selected_dataset:
-            steps.append({
-                "tool": "list_recent_pipeline_runs",
-                "arguments": {"limit": 30},
-                "purpose": f"Include history relevant to selected dataset {selected_dataset}.",
-            })
 
     validated = []
     seen = set()
@@ -483,7 +525,7 @@ def _deterministic_steps(question: str, selected_dataset: str | None) -> list[di
             validated.append(step)
             seen.add(_tool_key(step))
 
-    return validated[:6]
+    return validated[:8]
 
 
 def _collect_rag(question: str, top_k: int) -> list[dict]:
@@ -652,6 +694,19 @@ def _compact_tool_result(tool: str, result: Any) -> Any:
             "notice": result.get("notice"),
         }
 
+    if tool == "get_dataset_quality_history":
+        return {
+            "dataset": result.get("dataset"),
+            "checks_recorded": result.get("checks_recorded", 0),
+            "passed": result.get("passed", 0),
+            "failed": result.get("failed", 0),
+            "score": result.get("score"),
+            "coverage_available": result.get("coverage_available", False),
+            "by_layer": result.get("by_layer", {}),
+            "recent_checks": result.get("recent_checks", [])[:20],
+            "notice": result.get("notice"),
+        }
+
     # Execution details and other tool results are already bounded at the MCP boundary.
     return result
 
@@ -777,7 +832,7 @@ def investigate(
     settings = load_settings()
     agent_cfg = settings.get("ai", {}).get("agentic", {})
     max_calls = max(1, min(int(agent_cfg.get("max_tool_calls", 6)), 8))
-    plan_steps = max(1, min(int(agent_cfg.get("max_plan_steps", 4)), 6))
+    plan_steps = max(1, min(int(agent_cfg.get("max_plan_steps", 8)), 8))
     followup_steps = (
         max(0, min(int(agent_cfg.get("max_followup_steps", 1)), 1))
         if bool(agent_cfg.get("enable_model_followup", False)) else 0
@@ -817,7 +872,7 @@ def investigate(
     # Semantic tool de-duplication prevents this policy layer from repeating reads.
     proposed = []
     proposed_keys = set()
-    for step in model_steps + _deterministic_steps(question, selected_dataset):
+    for step in _deterministic_steps(question, selected_dataset) + model_steps:
         key = _tool_key(step)
         if key not in proposed_keys:
             proposed.append(step)
@@ -864,7 +919,13 @@ def investigate(
         "It does NOT establish that no issues were detected or that the dataset is error-free. "
         "A 100% quality score applies only to the recorded checks. "
         "Report recorded checks, passed checks, failed checks, coverage and repairs exactly "
-        "as returned by get_data_quality_summary. Do not infer additional validation."
+        "as returned by get_data_quality_summary. Do not infer additional validation. "
+        "The MCP tool results are authoritative. Never claim there are no recent runs "
+        "when list_recent_pipeline_runs returned runs. Calculate successful and failed "
+        "run counts from the returned records. Never attribute global ingestion queue "
+        "failures to a selected dataset. If dataset-scoped ingestion events return zero, "
+        "state that zero matching events were returned. Do not contradict any numeric "
+        "counts or statuses in the live MCP evidence."
     )
     answer, synthesis_provider, synthesis_error = _model_text(SYNTHESIS_SYSTEM, synthesis_prompt)
 
@@ -989,6 +1050,444 @@ def investigate(
                 )
 
         answer = (answer or "").rstrip() + "\n\n" + "\n".join(metrics)
+
+    # Reconcile model claims against authoritative MCP responses.
+    run_result = next(
+        (
+            item.get("result")
+            for item in trace
+            if item.get("tool") == "list_recent_pipeline_runs"
+            and item.get("status") == "success"
+            and isinstance(item.get("result"), dict)
+        ),
+        None,
+    )
+
+    runs = []
+    successful_runs = 0
+    failed_runs = 0
+    verified_lines = []
+    if isinstance(run_result, dict):
+        runs = run_result.get("runs", [])
+        runs = runs if isinstance(runs, list) else []
+
+        status_counts = {}
+        for run in runs:
+            if isinstance(run, dict):
+                status = str(run.get("status") or "unknown").lower()
+                status_counts[status] = status_counts.get(status, 0) + 1
+
+        successful_runs = status_counts.get("success", 0)
+        failed_runs = sum(
+            count for status, count in status_counts.items()
+            if status in {"failed", "error"}
+        )
+
+        # Remove model statements directly contradicted by live run evidence.
+        if runs:
+            answer_lines = (answer or "").splitlines()
+            answer_lines = [
+                line for line in answer_lines
+                if not re.search(
+                    r"no recent (?:successful )?pipeline runs",
+                    line,
+                    re.IGNORECASE,
+                )
+            ]
+            answer = "\n".join(answer_lines).strip()
+
+        verified_lines.extend([
+            f"- Recent executions returned: {len(runs)}.",
+            f"- Successful executions: {successful_runs}.",
+            f"- Failed/error executions: {failed_runs}.",
+        ])
+
+    # Dataset-scoped ingestion events and global queue totals are different
+    # evidence sources and must never be conflated.
+    scoped_events = next(
+        (
+            item.get("result")
+            for item in trace
+            if item.get("tool") == "list_ingestion_events"
+            and item.get("status") == "success"
+            and isinstance(item.get("result"), dict)
+        ),
+        None,
+    )
+    global_queue = next(
+        (
+            item.get("result")
+            for item in trace
+            if item.get("tool") == "get_ingestion_queue_status"
+            and item.get("status") == "success"
+            and isinstance(item.get("result"), dict)
+        ),
+        None,
+    )
+
+    if isinstance(scoped_events, dict):
+        events = scoped_events.get("events", [])
+        events = events if isinstance(events, list) else []
+        failed_scoped = sum(
+            1 for event in events
+            if isinstance(event, dict)
+            and str(event.get("status", "")).lower() == "failed"
+        )
+        verified_lines.append(
+            f"- Dataset-scoped ingestion events returned: {len(events)}; "
+            f"failed events in returned records: {failed_scoped}."
+        )
+
+    if isinstance(global_queue, dict):
+        counts = global_queue.get("by_status", {})
+        counts = counts if isinstance(counts, dict) else {}
+        verified_lines.append(
+            "- Global ingestion queue (all datasets): "
+            f"{global_queue.get('total_events', 'unknown')} total events; "
+            f"{counts.get('failed', 0)} failed."
+        )
+
+    quality_history = next(
+        (
+            item.get("result")
+            for item in trace
+            if item.get("tool") == "get_dataset_quality_history"
+            and item.get("status") == "success"
+            and isinstance(item.get("result"), dict)
+        ),
+        None,
+    )
+    if isinstance(quality_history, dict):
+        checks = quality_history.get("checks_recorded")
+        if checks is not None:
+            verified_lines.append(
+                f"- Recorded quality checks: {checks}."
+            )
+
+    if verified_lines:
+        answer = (
+            (answer or "").rstrip()
+            + "\n\n### Verified MCP evidence\n"
+            + "\n".join(verified_lines)
+        )
+
+
+    # Reconcile Ollama narrative against authoritative MCP evidence.
+    if isinstance(run_result, dict) and runs:
+        failed_run_ids = {
+            str(run.get("run_id"))
+            for run in runs
+            if isinstance(run, dict)
+            and str(run.get("status", "")).lower() in {"failed", "error"}
+            and run.get("run_id")
+        }
+        successful_run_ids = {
+            str(run.get("run_id"))
+            for run in runs
+            if isinstance(run, dict)
+            and str(run.get("status", "")).lower() in {"success", "succeeded"}
+            and run.get("run_id")
+        }
+
+        scoped_event_list = (
+            scoped_events.get("events", [])
+            if isinstance(scoped_events, dict) else []
+        )
+        scoped_event_list = (
+            scoped_event_list if isinstance(scoped_event_list, list) else []
+        )
+        failed_scoped_count = sum(
+            1 for event in scoped_event_list
+            if isinstance(event, dict)
+            and str(event.get("status", "")).lower() == "failed"
+        )
+
+        global_failed_count = 0
+        global_total = None
+        if isinstance(global_queue, dict):
+            queue_status = global_queue.get("by_status", {})
+            if isinstance(queue_status, dict):
+                global_failed_count = queue_status.get("failed", 0)
+            global_total = global_queue.get("total_events")
+
+        cleaned = []
+        for line in (answer or "").splitlines():
+            lower = line.lower()
+
+            # Run counts are displayed only from authoritative MCP evidence.
+            if re.search(r"no recent (?:successful )?pipeline runs|no recent runs", lower):
+                continue
+
+            if (
+                selected_dataset
+                and selected_dataset.lower() in lower
+                and re.search(
+                    r"\b\d+\s+(?:(?:successful|failed|error)\s+)?"
+                    r"(?:(?:recent)\s+)?(?:pipeline\s+)?runs?\b",
+                    lower,
+                )
+            ):
+                continue
+
+            if "list_recent_pipeline_runs" in lower:
+                continue
+
+            if (
+                successful_run_ids
+                and not failed_run_ids
+                and "failed" in lower
+                and any(run_id in line for run_id in successful_run_ids)
+            ):
+                continue
+
+            # Global queue failures cannot be attributed to this dataset.
+            if (
+                "failed ingestion" in lower
+                and selected_dataset
+                and selected_dataset.lower() in lower
+                and failed_scoped_count == 0
+            ):
+                continue
+
+            if (
+                "investigate failed ingestion" in lower
+                and failed_scoped_count == 0
+            ):
+                continue
+
+            if (
+                "failed" in lower
+                and (
+                    "get_ingestion_queue_status" in lower
+                    or (
+                        "ingestion queue" in lower
+                        and "global" not in lower
+                        and "all datasets" not in lower
+                    )
+                )
+            ):
+                continue
+
+            if (
+                successful_runs > 0
+                and failed_runs == 0
+                and "pipeline execution failure" in lower
+            ):
+                continue
+
+            cleaned.append(line)
+
+        answer = "\n".join(cleaned).strip()
+
+        # Replace the cause section with an evidence-safe conclusion.
+        cause_pattern = re.compile(
+            r"(?im)^\s*(?:#+\s*)?(?:\*\*)?Likely cause:?(?:\*\*)?\s*$"
+        )
+        safe_pattern = re.compile(
+            r"(?im)^\s*(?:#+\s*)?(?:\*\*)?Safe next checks:?(?:\*\*)?\s*$"
+        )
+        cause_match = cause_pattern.search(answer)
+        safe_match = safe_pattern.search(
+            answer, cause_match.end() if cause_match else 0
+        )
+
+        if cause_match and safe_match:
+            safe_cause = (
+                "Likely cause:\n"
+                "- No root cause can be established from the available evidence. "
+                "Missing quality checks mean dataset quality remains unverified.\n\n"
+            )
+            answer = (
+                answer[:cause_match.start()]
+                + safe_cause
+                + answer[safe_match.start():]
+            )
+
+        # Remove unsafe next-check recommendations based on unrelated queue data.
+        if failed_scoped_count == 0:
+            lines = []
+            for line in answer.splitlines():
+                lower = line.lower()
+                if (
+                    "failed ingestion" in lower
+                    or "failed ingestion events" in lower
+                ):
+                    continue
+                if (
+                    successful_run_ids
+                    and "failed" in lower
+                    and any(run_id in line for run_id in successful_run_ids)
+                ):
+                    continue
+                lines.append(line)
+            answer = "\n".join(lines).strip()
+
+
+    # Normalize AI-generated findings against the evidence.
+    answer = (answer or "").replace("\\n", "\n").strip()
+
+    answer = re.sub(
+        r"(?i)zero ingestion events for failed events",
+        "No matching failed ingestion events were returned",
+        answer,
+    )
+
+    # Normalize investigation section headings, even when models place
+    # them directly after evidence on the same line.
+    answer = re.sub(
+        r"\s*(Likely cause:)",
+        r"\n\n### \1",
+        answer,
+        flags=re.IGNORECASE,
+    )
+    answer = re.sub(
+        r"\s*(Safe next checks:)",
+        r"\n\n### \1",
+        answer,
+        flags=re.IGNORECASE,
+    )
+
+    # Replace model-generated recommendations with evidence-based actions.
+    checks_recorded = (
+        quality_history.get("checks_recorded")
+        if isinstance(quality_history, dict) else None
+    )
+    if checks_recorded == 0:
+        answer = re.sub(
+            r"(?ims)^###\s*Safe next checks:\s*.*?(?=\n###\s|\Z)",
+            "### Safe next checks:\n"
+            "- Enable and run dataset-specific data quality checks "
+            "to establish a verified baseline.\n",
+            answer,
+        )
+
+    # Reconcile model claims with successful live table lookups.
+    available_layers = set()
+    for item in trace:
+        if item.get("tool") != "list_available_tables" or item.get("status") != "success":
+            continue
+        value = item.get("result", {})
+        if isinstance(value, dict):
+            try:
+                count = int(value.get("count") or 0)
+            except (TypeError, ValueError):
+                count = 0
+            if count > 0:
+                available_layers.add(str(value.get("layer", "")).lower())
+
+    if available_layers:
+        lines = []
+        for line in answer.splitlines():
+            lower = line.lower()
+            if (
+                ("zero available tables" in lower or "no available tables" in lower)
+                and any(layer in lower for layer in available_layers)
+            ):
+                continue
+            lines.append(line)
+        answer = "\n".join(lines).strip()
+
+    # Do not recommend checking pipeline executions already verified.
+    if runs and successful_runs == len(runs) and failed_runs == 0:
+        lines = []
+        for line in answer.splitlines():
+            lower = line.lower()
+            if (
+                any(word in lower for word in ("verify", "check", "inspect", "review"))
+                and "pipeline execution" in lower
+            ):
+                continue
+            lines.append(line)
+        answer = "\n".join(lines).strip()
+
+    # Build the final investigation narrative from authoritative MCP evidence.
+    incident_result = next(
+        (
+            item.get("result")
+            for item in trace
+            if item.get("tool") == "list_pipeline_incidents"
+            and item.get("status") == "success"
+            and isinstance(item.get("result"), dict)
+        ),
+        None,
+    )
+
+    if (
+        isinstance(quality_history, dict)
+        and isinstance(scoped_events, dict)
+        and isinstance(incident_result, dict)
+        and isinstance(run_result, dict)
+        and available_layers
+    ):
+        dataset_label = selected_dataset or "selected dataset"
+        findings = ["### Findings"]
+
+        for layer in ("bronze", "silver", "gold"):
+            if layer in available_layers:
+                findings.append(f"- {layer.title()} layer: available.")
+
+        checks = int(quality_history.get("checks_recorded") or 0)
+        passed = int(quality_history.get("passed") or 0)
+        failed = int(quality_history.get("failed") or 0)
+
+        findings.append(
+            f"- Data quality: {checks} checks recorded, "
+            f"{passed} passed, {failed} failed."
+        )
+
+        events = scoped_events.get("events", [])
+        events = events if isinstance(events, list) else []
+        findings.append(
+            f"- Dataset-scoped ingestion events returned: {len(events)}."
+        )
+
+        incident_count = incident_result.get(
+            "count",
+            len(incident_result.get("incidents", []))
+            if isinstance(incident_result.get("incidents"), list)
+            else 0,
+        )
+        findings.append(f"- Pipeline incidents returned: {incident_count}.")
+
+        findings.append(
+            f"- Recent executions: {len(runs)} returned, "
+            f"{successful_runs} successful, {failed_runs} failed/error."
+        )
+
+        narrative = findings + [
+            "",
+            "### Likely cause",
+            "- No root cause can be established from the available evidence.",
+        ]
+
+        if checks == 0:
+            narrative.append(
+                "- Dataset quality is unverified because no quality checks "
+                "are recorded."
+            )
+
+        narrative.extend(["", "### Safe next checks"])
+
+        if checks == 0:
+            narrative.append(
+                "- Configure and run dataset-specific data quality checks "
+                "to establish a verified baseline."
+            )
+
+        if not events:
+            narrative.append(
+                "- If ingestion events are expected, confirm that the "
+                "dataset's source producer is publishing them."
+            )
+
+        if not narrative[-1].startswith("- "):
+            narrative.append("- No additional checks are indicated by the returned evidence.")
+
+        answer = "\\n".join(narrative)
+
+        if verified_lines:
+            answer += "\\n\\n### Verified MCP evidence\\n"
+            answer += "\\n".join(verified_lines)
 
     successful_items = [
         item for item in trace

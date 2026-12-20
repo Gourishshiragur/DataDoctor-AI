@@ -173,6 +173,157 @@ def _inject_css():
             .dd-title { font-size: 24px; }
             .flow-row { justify-content: flex-start; }
         }
+        
+        /* DD_PREMIUM_GLASS_LAYER */
+        .dd-hero {
+            border: 1px solid rgba(151, 205, 239, .22);
+            background:
+                radial-gradient(circle at 82% 10%, rgba(56, 157, 220, .20), transparent 34%),
+                linear-gradient(135deg, rgba(12, 29, 51, .80), rgba(14, 22, 42, .68));
+            box-shadow: 0 18px 48px rgba(0, 0, 0, .22), inset 0 1px rgba(255,255,255,.07);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+        }
+        .dd-kpi {
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(143, 197, 232, .23);
+            border-radius: 19px;
+            background: linear-gradient(145deg, rgba(31, 57, 82, .68), rgba(9, 23, 43, .80));
+            box-shadow: 0 14px 34px rgba(0,0,0,.19), inset 0 1px rgba(255,255,255,.075);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease;
+        }
+        .dd-kpi::before {
+            content: "";
+            position: absolute;
+            inset: 0 0 auto 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(176,229,255,.55), transparent);
+            pointer-events: none;
+        }
+        .dd-kpi-label { color: #a9c1d7; letter-spacing: .08em; }
+        .dd-kpi-value { text-shadow: 0 0 20px rgba(87,184,240,.13); }
+        .dd-kpi-meta { color: #819bb3; }
+        .dd-section {
+            color: #e7f4ff;
+            letter-spacing: .015em;
+            text-shadow: 0 2px 18px rgba(69,153,209,.12);
+        }
+        .flow {
+            border: 1px solid rgba(138, 190, 226, .22);
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(55, 145, 206, .15), transparent 58%),
+                linear-gradient(145deg, rgba(14, 31, 52, .74), rgba(7, 18, 35, .78));
+            box-shadow: 0 16px 40px rgba(0,0,0,.16), inset 0 1px rgba(255,255,255,.055);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+        }
+        .incident-empty, .incident-ok {
+            border: 1px solid rgba(142, 190, 222, .15);
+            border-radius: 15px;
+            padding: 18px;
+            background: rgba(9, 24, 43, .48);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+        }
+        [data-testid="stPlotlyChart"],
+        [data-testid="stVegaLiteChart"],
+        [data-testid="stArrowVegaLiteChart"] {
+            border: 1px solid rgba(141, 190, 222, .19);
+            border-radius: 18px;
+            padding: 7px;
+            background: linear-gradient(145deg, rgba(16, 35, 57, .48), rgba(7, 19, 36, .48));
+            box-shadow: 0 12px 30px rgba(0,0,0,.13), inset 0 1px rgba(255,255,255,.045);
+            overflow: hidden;
+        }
+        [data-testid="stDataFrame"], [data-testid="stTable"] {
+            border: 1px solid rgba(141, 190, 222, .18);
+            border-radius: 16px;
+            overflow: hidden;
+            background: rgba(9, 23, 42, .46);
+        }
+        [data-testid="stMetric"] {
+            border: 1px solid rgba(141, 190, 222, .18);
+            border-radius: 16px;
+            padding: 14px 16px;
+            background: linear-gradient(145deg, rgba(24, 46, 69, .66), rgba(8, 21, 39, .72));
+            box-shadow: inset 0 1px rgba(255,255,255,.055);
+            backdrop-filter: blur(16px);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .dd-kpi:hover {
+                transform: translateY(-3px);
+                border-color: rgba(112, 206, 255, .42);
+                box-shadow: 0 20px 42px rgba(0,0,0,.23), 0 0 24px rgba(48,151,218,.10), inset 0 1px rgba(255,255,255,.09);
+            }
+        }
+        @media (max-width: 800px) {
+            .dd-hero { padding: 19px 17px; border-radius: 18px; }
+            .dd-kpi { border-radius: 15px; padding: 14px; }
+            [data-testid="stPlotlyChart"], [data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] {
+                border-radius: 14px; padding: 3px;
+            }
+        }
+
+        /* Premium glass treatment for Dashboard charts only. */
+        .dd-chart-heading {
+            padding: 13px 16px 10px;
+            margin: 8px 0 0;
+            border: 1px solid rgba(148,178,220,.17);
+            border-bottom: 0;
+            border-radius: 17px 17px 0 0;
+            background: linear-gradient(
+                135deg,
+                rgba(30,49,78,.58),
+                rgba(13,25,45,.48)
+            );
+        }
+        .dd-chart-title {
+            color: #edf6ff;
+            font-size: 15px;
+            font-weight: 750;
+            letter-spacing: .1px;
+        }
+        .dd-chart-subtitle {
+            color: #91a8c5;
+            font-size: 11px;
+            margin-top: 4px;
+        }
+        [data-testid="stPlotlyChart"] {
+            overflow: hidden;
+            border: 1px solid rgba(148,178,220,.17);
+            border-top: 0;
+            border-radius: 0 0 17px 17px;
+            padding: 0 8px 7px;
+            background: linear-gradient(
+                155deg,
+                rgba(19,34,56,.58),
+                rgba(8,17,32,.68)
+            );
+            box-shadow:
+                0 12px 30px rgba(0,0,0,.13),
+                inset 0 1px rgba(255,255,255,.025);
+        }
+        [data-testid="stPlotlyChart"] .js-plotly-plot {
+            background: transparent !important;
+        }
+        .dd-chart-heading + div {
+            margin-top: 0;
+        }
+        @media (max-width: 800px) {
+            .dd-chart-heading {
+                padding: 11px 12px 8px;
+            }
+            .dd-chart-title {
+                font-size: 14px;
+            }
+            [data-testid="stPlotlyChart"] {
+                padding: 0 2px 5px;
+            }
+        }
+
         </style>
         """,
         unsafe_allow_html=True,
@@ -495,6 +646,358 @@ def _render_live_pipeline():
         print("WARNING: Databricks live sync failed:", repr(exc))
 
 
+
+
+def _render_analytics(runs):
+    """Display persisted execution analytics using responsive glass-style charts."""
+    import plotly.graph_objects as go
+
+    st.markdown(
+        '<div class="dd-section">Reliability Analytics</div>',
+        unsafe_allow_html=True,
+    )
+
+    def chart_title(title, subtitle):
+        st.markdown(
+            f'<div class="dd-chart-heading">'
+            f'<div class="dd-chart-title">{html.escape(title)}</div>'
+            f'<div class="dd-chart-subtitle">{html.escape(subtitle)}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+    def glass_figure(height=340):
+        fig = go.Figure()
+        fig.update_layout(
+            template="plotly_dark",
+            autosize=True,
+            height=height,
+            margin=dict(l=18, r=22, t=22, b=42),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(9,18,34,0.24)",
+            font=dict(
+                family="Inter, Segoe UI, sans-serif",
+                color="#dbeafe",
+                size=11,
+            ),
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="left",
+                x=0,
+                bgcolor="rgba(0,0,0,0)",
+                font=dict(size=10, color="#b8c9df"),
+            ),
+            hoverlabel=dict(
+                bgcolor="#101e34",
+                bordercolor="rgba(100,190,255,.45)",
+                font=dict(color="#eff8ff", size=12),
+            ),
+        )
+        fig.update_xaxes(
+            showgrid=False,
+            zeroline=False,
+            showline=False,
+            tickfont=dict(color="#9fb3cc", size=10),
+            automargin=True,
+        )
+        fig.update_yaxes(
+            showgrid=True,
+            gridcolor="rgba(148,163,184,0.12)",
+            zeroline=False,
+            showline=False,
+            tickfont=dict(color="#9fb3cc", size=10),
+            automargin=True,
+        )
+        return fig
+
+    def show_chart(fig, height=340):
+        fig.update_layout(height=height)
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={
+                "displayModeBar": False,
+                "responsive": True,
+                "scrollZoom": False,
+            },
+        )
+
+    quality_rows = []
+    repair_rows = []
+    run_rows = []
+
+    for run in runs:
+        run_id = run.get("run_id")
+        started = run.get("started_at")
+
+        try:
+            timestamp = pd.to_datetime(
+                started,
+                unit="s" if isinstance(started, (int, float)) else None,
+                errors="coerce",
+            )
+            if pd.notna(timestamp):
+                run_rows.append({
+                    "Date": timestamp.strftime("%Y-%m-%d"),
+                    "Status": str(run.get("status") or "unknown").title(),
+                })
+        except Exception:
+            pass
+
+        if not run_id:
+            continue
+
+        try:
+            checks = history.get_quality_checks(run_id)
+            passed = sum(bool(x.get("passed")) for x in checks)
+            failed = sum(not bool(x.get("passed")) for x in checks)
+            if checks:
+                quality_rows.append({
+                    "Run": str(run_id)[:10],
+                    "Passed": passed,
+                    "Failed": failed,
+                })
+        except Exception:
+            pass
+
+        try:
+            repair_rows.extend(history.get_repairs(run_id))
+        except Exception:
+            pass
+
+    # 1. Pipeline execution trend.
+    left, right = st.columns(2)
+
+    with left:
+        chart_title(
+            "Pipeline execution trend",
+            "Daily execution history by status",
+        )
+
+        if run_rows:
+            trend = pd.DataFrame(run_rows)
+            trend = (
+                trend.groupby(["Date", "Status"])
+                .size()
+                .unstack(fill_value=0)
+                .sort_index()
+            )
+
+            fig = glass_figure(350)
+
+            status_colors = {
+                "Success": "#42d6ad",
+                "Failed": "#ff718b",
+                "Running": "#73baff",
+                "Pending": "#f4c56a",
+                "Unknown": "#9baac0",
+            }
+
+            for status in trend.columns:
+                color = status_colors.get(str(status), "#a78bfa")
+                values = trend[status]
+
+                fig.add_trace(go.Scatter(
+                    x=trend.index.tolist(),
+                    y=values.tolist(),
+                    name=str(status),
+                    mode="lines+markers",
+                    line=dict(
+                        color=color,
+                        width=2.8,
+                        shape="spline",
+                        smoothing=0.7,
+                    ),
+                    marker=dict(size=7, color=color),
+                    fill="tozeroy" if str(status) == "Success" else None,
+                    fillcolor="rgba(66,214,173,0.07)",
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        + html.escape(str(status))
+                        + ": %{y}<extra></extra>"
+                    ),
+                ))
+
+            fig.update_yaxes(rangemode="tozero", title_text="Runs")
+            fig.update_xaxes(title_text="Execution date")
+            show_chart(fig)
+        else:
+            st.info("No usable execution timestamps are available.")
+
+    # 2. Quality checks by run.
+    with right:
+        chart_title(
+            "Quality checks by run",
+            "Passed and failed validation checks",
+        )
+
+        if quality_rows:
+            quality = pd.DataFrame(quality_rows)
+            fig = glass_figure(350)
+
+            fig.add_trace(go.Bar(
+                x=quality["Run"],
+                y=quality["Passed"],
+                name="Passed",
+                marker=dict(
+                    color="#42d6ad",
+                    line=dict(color="rgba(130,255,220,.35)", width=1),
+                ),
+                hovertemplate="Run %{x}<br>Passed: %{y}<extra></extra>",
+            ))
+
+            fig.add_trace(go.Bar(
+                x=quality["Run"],
+                y=quality["Failed"],
+                name="Failed",
+                marker=dict(
+                    color="#ff718b",
+                    line=dict(color="rgba(255,170,190,.35)", width=1),
+                ),
+                hovertemplate="Run %{x}<br>Failed: %{y}<extra></extra>",
+            ))
+
+            fig.update_layout(
+                barmode="group",
+                bargap=0.30,
+                legend=dict(orientation="h", y=1.02, x=0),
+            )
+            fig.update_yaxes(rangemode="tozero", title_text="Checks")
+            fig.update_xaxes(title_text="Run ID", tickangle=-25)
+            show_chart(fig)
+        else:
+            st.info("No persisted quality-check results are available.")
+
+    # 3. Repair activity.
+    left, right = st.columns(2)
+
+    with left:
+        chart_title(
+            "Repair activity",
+            "Rows affected by recorded repair actions",
+        )
+
+        if repair_rows:
+            repair_df = pd.DataFrame(repair_rows)
+
+            if "rows_affected" not in repair_df.columns:
+                repair_df["rows_affected"] = 0
+
+            if "action" not in repair_df.columns:
+                repair_df["action"] = "Unknown"
+
+            repair_df["rows_affected"] = pd.to_numeric(
+                repair_df["rows_affected"],
+                errors="coerce",
+            ).fillna(0)
+
+            repair_df["action"] = (
+                repair_df["action"].fillna("Unknown").astype(str)
+            )
+
+            repairs = (
+                repair_df.groupby("action")["rows_affected"]
+                .sum()
+                .sort_values(ascending=True)
+            )
+
+            fig = glass_figure(max(300, min(420, 170 + len(repairs) * 35)))
+
+            fig.add_trace(go.Bar(
+                x=repairs.values.tolist(),
+                y=repairs.index.tolist(),
+                orientation="h",
+                marker=dict(
+                    color=[
+                        "#789bff",
+                        "#55c9de",
+                        "#8b83e8",
+                        "#57d5b2",
+                        "#e3b66a",
+                    ] * ((len(repairs) // 5) + 1),
+                    line=dict(color="rgba(190,210,255,.24)", width=1),
+                    cornerradius=7,
+                ),
+                text=repairs.values.tolist(),
+                textposition="outside",
+                cliponaxis=False,
+                hovertemplate=(
+                    "<b>%{y}</b><br>Rows affected: %{x}<extra></extra>"
+                ),
+            ))
+
+            fig.update_xaxes(rangemode="tozero", title_text="Rows affected")
+            fig.update_yaxes(showgrid=False)
+            show_chart(fig, fig.layout.height)
+            st.caption(f"{len(repair_rows)} recorded repair actions.")
+        else:
+            st.info("No recorded repair actions are available.")
+
+    # 4. Execution backend distribution.
+    with right:
+        chart_title(
+            "Execution backend distribution",
+            "Recorded execution events by backend",
+        )
+
+        try:
+            events = history.get_backend_events(limit=200)
+
+            if events:
+                frame = pd.DataFrame(events)
+
+                frame["actual_backend"] = (
+                    frame["actual_backend"]
+                    .replace("", "unknown")
+                    .fillna("unknown")
+                )
+
+                counts = frame["actual_backend"].value_counts().sort_values()
+
+                backend_palette = {
+                    "databricks": "#6da5ff",
+                    "duckdb": "#53d5b5",
+                    "unknown": "#91a3bb",
+                }
+
+                colors = [
+                    backend_palette.get(
+                        str(name).lower(),
+                        "#a78bfa",
+                    )
+                    for name in counts.index
+                ]
+
+                fig = glass_figure(max(300, min(420, 170 + len(counts) * 42)))
+
+                fig.add_trace(go.Bar(
+                    x=counts.values.tolist(),
+                    y=counts.index.tolist(),
+                    orientation="h",
+                    marker=dict(
+                        color=colors,
+                        line=dict(color="rgba(190,210,255,.24)", width=1),
+                        cornerradius=7,
+                    ),
+                    text=counts.values.tolist(),
+                    textposition="outside",
+                    cliponaxis=False,
+                    hovertemplate=(
+                        "<b>%{y}</b><br>Recorded events: %{x}<extra></extra>"
+                    ),
+                ))
+
+                fig.update_xaxes(rangemode="tozero", title_text="Events")
+                fig.update_yaxes(showgrid=False)
+                show_chart(fig, fig.layout.height)
+                st.caption("Based on recorded backend events.")
+            else:
+                st.info("No backend execution records are available.")
+        except Exception:
+            st.info("Backend history is currently unavailable.")
+
 def render():
     # Reconcile abandoned local executions before calculating operational KPIs.
     # This prevents historical Streamlit interruptions from appearing forever
@@ -521,15 +1024,15 @@ def render():
     except Exception:
         tables = []
 
-    success_rate = round((success_runs / total_runs) * 100) if total_runs else 100
+    success_rate = round((success_runs / total_runs) * 100) if total_runs else None
 
-    health = max(0, min(100, success_rate))
+    health = success_rate
 
     # ------------------------------------------------------------------
     # Hero
     # ------------------------------------------------------------------
 
-    mode_label = "Enterprise / Databricks" if mode == "enterprise" else "Demo / DuckDB"
+    mode_label = "Enterprise Mode" if mode == "enterprise" else "Demo Mode"
     mode_class = "" if mode == "enterprise" else "demo"
 
     st.markdown(
@@ -559,7 +1062,7 @@ def render():
 
     cards = [
         ("Pipeline Runs", f"{total_runs:,}", "execution history"),
-        ("Success Rate", f"{success_rate}%", "pipeline reliability"),
+        ("Success Rate", f"{success_rate}%" if success_rate is not None else "—", "pipeline reliability"),
         ("Active Runs", f"{running_runs:,}", "currently processing"),
         ("Gold Datasets", f"{len(tables):,}", "materialized outputs"),
     ]
@@ -582,6 +1085,8 @@ def render():
     from ui.ingestion_monitor import render_ingestion_monitor
     render_ingestion_monitor(detailed=False)
 
+    _render_analytics(runs)
+
     # ------------------------------------------------------------------
     # Health + incident
     # ------------------------------------------------------------------
@@ -594,16 +1099,12 @@ def render():
     left, right = st.columns([1, 1])
 
     with left:
-        completeness = 98 if not failed_runs else max(60, 98 - failed_runs * 8)
-        freshness = 96 if not running_runs else 92
         reliability = success_rate
 
-        health_rows = [
-            ("Overall Health", health),
-            ("Completeness", completeness),
-            ("Freshness", freshness),
-            ("Reliability", reliability),
-        ]
+        health_rows = ([("Execution Reliability", reliability)]
+                       if reliability is not None else [])
+        if not health_rows:
+            st.info("Reliability is unavailable until pipeline runs are recorded.")
 
         health_html = ""
 
@@ -631,38 +1132,42 @@ def render():
         )
 
     with right:
-        if failed_runs:
-            latest_failed = next(
-                (r for r in runs if r.get("status") == "failed"),
-                None,
-            )
+        latest_failed = next(
+            (r for r in runs if r.get("status") == "failed"),
+            None,
+        )
 
-            run_id = (
-                latest_failed.get("run_id", "unknown")
-                if latest_failed
-                else "unknown"
-            )
+        st.markdown("### Failure History")
 
-            st.markdown("### Active Incident")
+        with st.container(border=True):
+            if latest_failed:
+                run_id = latest_failed.get("run_id", "unknown")
+                st.warning("Historical pipeline failure")
+                run_col, action_col = st.columns([3, 1])
 
-            with st.container(border=True):
-                st.error("🔴 Pipeline failure detected")
+                with run_col:
+                    st.markdown(
+                        f"**Latest failed run:** `{html.escape(str(run_id))}`"
+                    )
 
-                st.markdown(
-                    f"**Run `{html.escape(str(run_id))}` requires diagnosis and repair.**"
-                )
+                with action_col:
+                    if st.button(
+                        "Diagnose",
+                        type="primary",
+                        use_container_width=True,
+                        key=f"dashboard_diagnose_{run_id}",
+                    ):
+                        st.session_state["dd_pending_monitor_run"] = run_id
+                        st.session_state["dd_navigate_to_monitor"] = True
+                        st.rerun()
 
                 st.caption(
-                    "DataDoctor can inspect evidence, identify the failing "
-                    "layer and generate a repair."
+                    "This run is recorded as failed. Its current resolution "
+                    "status is not established by the execution history."
                 )
-
-        else:
-            st.markdown("### Incident Monitor")
-
-            with st.container(border=True):
-                st.success("✓ All systems healthy")
-                st.caption("No failed pipeline runs detected.")
+            else:
+                st.success("No failed runs in recent history")
+                st.caption("This does not confirm that all data-quality checks have passed.")
 
     # ------------------------------------------------------------------
     # Recent runs
@@ -701,6 +1206,7 @@ def render():
                 hide_index=True,
                 height="content",
             )
+
 
     # ------------------------------------------------------------------
     # Gold datasets

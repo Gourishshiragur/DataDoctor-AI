@@ -44,11 +44,26 @@ def dataset_picker(key_prefix: str = "picker"):
     storage.manager dataset_id (for the Databricks Job path / rerun-without-reupload)
     is stashed in st.session_state[f"{key_prefix}_storage_id"] — callers that need it
     read it from there rather than this function's return signature changing."""
+    source_state_key = f"{key_prefix}_source_value"
+    source_widget_key = f"{key_prefix}_source"
+
+    if source_state_key not in st.session_state:
+        st.session_state[source_state_key] = st.session_state.get(
+            source_widget_key, "Use a demo dataset"
+        )
+
+    if source_widget_key not in st.session_state:
+        st.session_state[source_widget_key] = st.session_state[source_state_key]
+
+    def _save_source_choice():
+        st.session_state[source_state_key] = st.session_state[source_widget_key]
+
     source = st.radio(
         "Data source",
         ["Use a demo dataset", "Upload my own file"],
         horizontal=True,
-        key=f"{key_prefix}_source",
+        key=source_widget_key,
+        on_change=_save_source_choice,
     )
     if source == "Use a demo dataset":
         options = {v["label"]: k for k, v in DEMO_DATASETS.items()}
@@ -74,6 +89,10 @@ def dataset_picker(key_prefix: str = "picker"):
             raw_bytes = uploaded.getvalue()
             name = uploaded.name.rsplit(".", 1)[0]
 
+            # Keep the original upload independently of the browser widget.
+            st.session_state[f"{key_prefix}_uploaded_bytes"] = raw_bytes
+            st.session_state[f"{key_prefix}_uploaded_filename"] = uploaded.name
+
             cache_key = f"{key_prefix}_storage_id_{uploaded.name}_{len(raw_bytes)}"
             if cache_key not in st.session_state:
                 st.session_state[cache_key] = storage_manager.save_dataset(
@@ -81,7 +100,22 @@ def dataset_picker(key_prefix: str = "picker"):
             st.session_state[f"{key_prefix}_storage_id"] = st.session_state[cache_key]
 
             df = load_uploaded_file(uploaded)
+            st.session_state[f"{key_prefix}_uploaded_name"] = name
+            st.session_state[f"{key_prefix}_uploaded_df"] = df.copy()
             return name, df
+
+        # The uploader widget may lose its browser selection during a rerun.
+        # Retain the already-loaded DataFrame in session state.
+        saved_df = st.session_state.get(f"{key_prefix}_uploaded_df")
+        saved_name = st.session_state.get(f"{key_prefix}_uploaded_name")
+        saved_bytes = st.session_state.get(f"{key_prefix}_uploaded_bytes")
+
+        if saved_df is not None and saved_name and saved_bytes is not None:
+            st.caption(
+                f"Selected file: {st.session_state.get(f'{key_prefix}_uploaded_filename', saved_name)}"
+            )
+            return saved_name, saved_df.copy()
+
         return None, None
 
 

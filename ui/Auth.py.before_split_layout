@@ -1,0 +1,204 @@
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from pathlib import Path
+
+import streamlit as st
+
+DB_PATH = Path(__file__).resolve().parents[1] / "database" / "users.db"
+
+
+def _db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    return conn
+
+
+def _hash_password(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    hashed = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, 310000
+    )
+    return salt.hex() + ":" + hashed.hex()
+
+
+def _verify_password(password, stored):
+    try:
+        salt_hex, expected = stored.split(":")
+        actual = _hash_password(password, bytes.fromhex(salt_hex)).split(":")[1]
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def logout():
+    st.session_state.pop("dd_user", None)
+    st.session_state.pop("dd_authenticated", None)
+    st.rerun()
+
+
+def render():
+    st.markdown("""
+    <style>
+    [data-testid="stSidebar"] {display:none;}
+    .stApp {
+        background:
+          radial-gradient(ellipse at 15% 15%,rgba(45,91,190,.28),transparent 42%),
+          radial-gradient(ellipse at 85% 80%,rgba(115,65,190,.23),transparent 42%),
+          linear-gradient(135deg,#080e1d,#101a31 55%,#0b1020);
+        color:#f4f7ff;
+    }
+    .block-container {max-width:1050px;padding-top:4rem;}
+    .auth-brand {
+        text-align:center;color:#a9c6ff;font-size:13px;
+        font-weight:800;letter-spacing:4px;margin-bottom:22px;
+    }
+    .auth-title {
+        text-align:center;color:white;font-size:42px;
+        font-weight:850;letter-spacing:-1px;margin-bottom:8px;
+    }
+    .auth-subtitle {
+        text-align:center;color:#a9b8d3;font-size:15px;
+        margin-bottom:32px;
+    }
+    .auth-panel {
+        max-width:520px;margin:auto;padding:32px;
+        border:1px solid rgba(160,185,255,.22);
+        border-radius:24px;
+        background:linear-gradient(145deg,rgba(255,255,255,.11),
+                  rgba(255,255,255,.035));
+        backdrop-filter:blur(24px);
+        box-shadow:0 20px 65px rgba(0,0,0,.3);
+        animation:authAppear .65s ease both;
+    }
+    @keyframes authAppear {
+        from {opacity:0;transform:translateY(18px);}
+        to {opacity:1;transform:translateY(0);}
+    }
+    div.stButton > button {
+        border-radius:12px!important;
+        min-height:48px!important;
+        font-weight:750!important;
+        color:white!important;
+        background:linear-gradient(100deg,#2868d9,#7651d5)!important;
+        border:1px solid rgba(130,165,255,.4)!important;
+    }
+    div.stButton > button:hover {
+        box-shadow:0 8px 28px rgba(80,120,255,.35)!important;
+        transform:translateY(-2px);
+    }
+    [data-testid="stTextInput"] input {
+        background:rgba(8,15,30,.65)!important;
+        border:1px solid rgba(160,185,255,.22)!important;
+        border-radius:10px!important;color:white!important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="auth-brand">DATADOCTORAI</div>',
+                unsafe_allow_html=True)
+
+    if st.session_state.get("dd_authenticated"):
+        st.markdown('<div class="auth-title">Welcome back</div>',
+                    unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="auth-subtitle">{st.session_state.get("dd_user", "")}</div>',
+            unsafe_allow_html=True
+        )
+        if st.button("Continue", key="dd_auth_continue", use_container_width=True):
+            st.session_state["dd_auth_success"] = True
+            st.rerun()
+        if st.button("Logout", key="dd_auth_logout", use_container_width=True):
+            logout()
+        return
+
+    mode = st.session_state.get("dd_auth_mode", "Login")
+
+    st.markdown(
+        f'<div class="auth-title">{mode}</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        '<div class="auth-subtitle">Secure access to your DataDoctorAI workspace</div>',
+        unsafe_allow_html=True
+    )
+
+    with st.container(border=True):
+        email = st.text_input("Email address", key="dd_auth_email").strip().lower()
+        password = st.text_input(
+            "Password", type="password", key="dd_auth_password"
+        )
+
+        if mode == "Create Account":
+            confirm = st.text_input(
+                "Confirm password", type="password",
+                key="dd_auth_confirm"
+            )
+        else:
+            confirm = ""
+
+        if st.button(mode, key="dd_auth_submit", use_container_width=True):
+            if not email or "@" not in email:
+                st.error("Enter a valid email address.")
+                return
+
+            if len(password) < 8:
+                st.error("Password must contain at least 8 characters.")
+                return
+
+            if mode == "Create Account":
+                if password != confirm:
+                    st.error("Passwords do not match.")
+                    return
+                try:
+                    with _db() as conn:
+                        conn.execute(
+                            "INSERT INTO users (email,password_hash) VALUES (?,?)",
+                            (email, _hash_password(password))
+                        )
+                    st.success("Account created. You can now log in.")
+                    st.session_state["dd_auth_mode"] = "Login"
+                    st.rerun()
+                except sqlite3.IntegrityError:
+                    st.error("An account with this email already exists.")
+            else:
+                with _db() as conn:
+                    row = conn.execute(
+                        "SELECT password_hash FROM users WHERE email=?",
+                        (email,)
+                    ).fetchone()
+
+                if row and _verify_password(password, row[0]):
+                    st.session_state["dd_user"] = email
+                    st.session_state["dd_authenticated"] = True
+                    st.session_state["dd_auth_success"] = True
+                    st.success("Login successful.")
+                    st.rerun()
+                else:
+                    st.error("Incorrect email or password.")
+
+    first, second = st.columns(2)
+    with first:
+        if st.button("Login", key="dd_auth_switch_login", use_container_width=True):
+            st.session_state["dd_auth_mode"] = "Login"
+            st.rerun()
+    with second:
+        if st.button("Create Account", key="dd_auth_switch_register", use_container_width=True):
+            st.session_state["dd_auth_mode"] = "Create Account"
+            st.rerun()
+
+    st.markdown(
+        '<div class="auth-subtitle" style="margin-top:28px">'
+        'Your demo remains available without an account.'
+        '</div>',
+        unsafe_allow_html=True
+    )
