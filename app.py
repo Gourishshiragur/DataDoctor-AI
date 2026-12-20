@@ -575,19 +575,30 @@ def _inject_global_theme(theme="dark"):
             border-color: #D9E2EF !important;
         }
 
-        /* Remove known hardcoded dark HTML card backgrounds */
-        [style*="#0B1220"],
-        [style*="#0b1220"],
-        [style*="#111C2E"],
-        [style*="#111c2e"],
-        [style*="#10243b"],
-        [style*="#142438"],
+        /* Light mode: convert known dark custom cards to light surfaces */
+        [style*="#0B1220"], [style*="#0b1220"],
+        [style*="#111C2E"], [style*="#111c2e"],
+        [style*="#10243b"], [style*="#142438"],
+        [style*="#172d43"], [style*="#34475b"],
         [style*="rgb(15, 23, 42)"],
         [style*="rgb(17, 28, 46)"],
-        [style*="rgb(16, 36, 59)"] {
+        [style*="rgb(16, 36, 59)"],
+        [style*="rgba(9, 18, 34"],
+        [style*="rgba(9,18,34"],
+        [style*="rgba(30,41,59"] {
             background: #FFFFFF !important;
+            background-image: none !important;
             color: #172033 !important;
             border-color: #D9E2EF !important;
+        }
+
+        /* Readable text inside custom light-mode cards */
+        [style*="#10243b"] *,
+        [style*="#142438"] *,
+        [style*="#172d43"] *,
+        [style*="#111C2E"] *,
+        [style*="#0B1220"] * {
+            color: #172033 !important;
         }
 """
 
