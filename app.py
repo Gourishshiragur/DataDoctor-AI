@@ -488,6 +488,52 @@ def _inject_global_theme(theme="dark"):
         }
 """
 
+        /* GLOBAL LIGHT MODE OVERRIDE - DEC 2026 */
+        :root,
+        html,
+        body,
+        [data-testid="stApp"],
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stSidebar"] {
+            color-scheme: light !important;
+        }
+
+        /* Actual selected dropdown control */
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+        [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div > div,
+        [data-testid="stMultiSelect"] [data-baseweb="select"] > div > div,
+        [data-testid="stSelectbox"] [data-baseweb="select"] div,
+        [data-testid="stMultiSelect"] [data-baseweb="select"] div {
+            background-color: #FFFFFF !important;
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+            border-color: #D9E2EF !important;
+            color-scheme: light !important;
+        }
+
+        [data-testid="stSelectbox"] [data-baseweb="select"] span,
+        [data-testid="stMultiSelect"] [data-baseweb="select"] span {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
+
+        /* Remove known hardcoded dark HTML card backgrounds */
+        [style*="#0B1220"],
+        [style*="#0b1220"],
+        [style*="#111C2E"],
+        [style*="#111c2e"],
+        [style*="#10243b"],
+        [style*="#142438"],
+        [style*="rgb(15, 23, 42)"],
+        [style*="rgb(17, 28, 46)"],
+        [style*="rgb(16, 36, 59)"] {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
+
     values = {
         "__SCHEME__": "light" if light else "dark",
         "__BG__": bg,
