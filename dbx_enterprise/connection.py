@@ -229,19 +229,43 @@ def execute_ddl(statement: str, mode: Optional[str] = None) -> None:
 
 
 def test_connection(mode: Optional[str] = None) -> tuple[bool, str]:
+    conn = None
+
     try:
         conn = _get_connection(mode)
         cur = conn.cursor()
 
-        cur.execute("SELECT current_user()")
-        user = cur.fetchall()[0][0]
-
-        cur.close()
-        conn.close()
+        try:
+            cur.execute("SELECT current_user()")
+            result = cur.fetchone()
+            user = result[0] if result else "Unknown"
+        finally:
+            cur.close()
 
         return True, f"Connected successfully as {user}"
 
-    except Exception as e:
-        import traceback
+    except Exception as exc:
+        error = str(exc).lower()
 
-        return False, traceback.format_exc()
+        if "invalid access token" in error or "unauthorized" in error:
+            return False, "Authentication failed: access token is invalid or expired. Update your Databricks token in Settings."
+
+        if "http path" in error:
+            return False, "Invalid SQL Warehouse HTTP Path. Check your Databricks Settings."
+
+        if "workspace" in error or "hostname" in error:
+            return False, "Could not reach the Databricks workspace. Check the workspace URL."
+
+        if "timeout" in error:
+            return False, "Databricks connection timed out. Please try again."
+
+        return False, f"Databricks connection failed ({type(exc).__name__}). Check your configuration."
+
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
