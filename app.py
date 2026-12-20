@@ -655,10 +655,8 @@ mode = current_mode(settings)
 features = get_feature_flags(settings)
 
 # Each browser session has its own independent theme.
-if "dd_theme" not in st.session_state:
-    st.session_state["dd_theme"] = "dark"
-
-theme = st.session_state["dd_theme"]
+st.session_state["dd_theme"] = "dark"
+theme = "dark"
 _inject_global_theme(theme)
 
 monitor_page = st.Page(
@@ -694,27 +692,7 @@ pages = [page for flag, page in all_pages if flag is None or features.get(flag, 
 
 with st.sidebar:
 
-    st.markdown("### Appearance")
 
-    appearance_choice = st.segmented_control(
-        "Choose appearance",
-        options=["Dark", "Light"],
-        default="Dark" if theme == "dark" else "Light",
-        key="dd_sidebar_theme_choice",
-        selection_mode="single",
-        label_visibility="visible",
-    )
-
-    selected_theme = (
-        appearance_choice.lower()
-        if appearance_choice
-        else theme
-    )
-
-    if selected_theme != theme:
-        st.session_state["dd_theme"] = selected_theme
-
-        st.rerun()
 
     st.caption("Application theme")
     st.divider()
