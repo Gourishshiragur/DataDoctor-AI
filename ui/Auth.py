@@ -295,9 +295,7 @@ def render():
                 st.error("Cloud authentication configuration error: " + supabase_error)
                 return
 
-            if supabase_client is None:
-                st.info("Demo environment: please don't use a real password here.")
-            else:
+            if supabase_client is not None:
                 st.caption("Secure cloud account authentication")
 
             if mode == "Verify Email":
@@ -537,6 +535,7 @@ def render():
             if st.button("Explore Demo ?", key="dd_auth_explore_demo", use_container_width=True):
                 st.session_state["dd_welcome_action"] = "demo"
                 st.rerun()
+
 
 
 
