@@ -142,6 +142,7 @@ def _inject_global_theme(theme="dark"):
     .dd-status-ai { color: var(--dd-ai) !important; }
 
     /* Hide Streamlit toolbar: Fork, GitHub, menu, deploy, footer */
+    [data-testid="stToolbarActions"],
     [data-testid="stAppDeployButton"],
     [data-testid="stStatusWidget"],
     [data-testid="stMainMenu"],
@@ -179,6 +180,7 @@ def _inject_global_theme(theme="dark"):
 
     /* Hide Streamlit toolbar and hosting branding */
     [data-testid="stStatusWidget"],
+    [data-testid="stToolbarActions"],
     [data-testid="stAppDeployButton"],
     .viewerBadge_container,
     .viewerBadge_link,
