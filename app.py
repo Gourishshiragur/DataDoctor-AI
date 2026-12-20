@@ -1,5 +1,5 @@
-"""
-app.py — DataDoctorAI entry point.
+﻿"""
+app.py â€” DataDoctorAI entry point.
 
 Sets up global page config, shared session state, and the sidebar navigation across
 all pages (Dashboard, Pipeline Studio, Business AI, Monitor, Replay, Settings, About).
@@ -373,6 +373,24 @@ def _inject_global_theme(theme="dark"):
             -webkit-text-fill-color: #334155 !important;
         }
 
+        /* Light mode: force selected dropdown controls to light surfaces */
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+        [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+        [data-baseweb="select"] [data-baseweb="control"],
+        [data-baseweb="select"] [data-baseweb="value-container"] {
+            background: #FFFFFF !important;
+            background-color: #FFFFFF !important;
+            border-color: #D9E2EF !important;
+            color: #172033 !important;
+            box-shadow: none !important;
+        }
+
+        [data-testid="stSelectbox"] [data-baseweb="single-value"],
+        [data-testid="stMultiSelect"] [data-baseweb="tag"],
+        [data-baseweb="select"] [data-baseweb="input"] input {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
         [role="option"]:hover,
         [role="option"][aria-selected="true"] {
             background-color: #DBEAFE !important;
@@ -558,7 +576,7 @@ def _inject_global_theme(theme="dark"):
 
 st.set_page_config(
     page_title="DataDoctorAI",
-    page_icon="🩺",
+    page_icon="ðŸ©º",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -598,7 +616,7 @@ theme = st.session_state["dd_theme"]
 _inject_global_theme(theme)
 
 monitor_page = st.Page(
-    Monitor.render, title="Monitor", icon="🛰️", url_path="monitor"
+    Monitor.render, title="Monitor", icon="ðŸ›°ï¸", url_path="monitor"
 )
 
 dashboard_page = st.Page(
@@ -617,14 +635,14 @@ all_pages = [
     (None, st.Page(Welcome.render, title="Welcome", icon=":material/home:", url_path="welcome")),
     (None, auth_page),
     ("dashboard", dashboard_page),
-    ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon="🧪", url_path="pipeline-studio")),
-    ("business_ai", st.Page(BusinessAI.render, title="Business AI", icon="🤖", url_path="business-ai")),
+    ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon="ðŸ§ª", url_path="pipeline-studio")),
+    ("business_ai", st.Page(BusinessAI.render, title="Business AI", icon="ðŸ¤–", url_path="business-ai")),
     ("pipeline_monitor", monitor_page),
-    (None, st.Page(Replay.render, title="Replay", icon="⏪", url_path="replay")),
+    (None, st.Page(Replay.render, title="Replay", icon="âª", url_path="replay")),
     (None, settings_page),
-    (None, st.Page(About.render, title="About", icon="ℹ️", url_path="about")),
+    (None, st.Page(About.render, title="About", icon="â„¹ï¸", url_path="about")),
 ]
-# feature flag of None = always shown (Replay/Settings/About aren't gate-able — you
+# feature flag of None = always shown (Replay/Settings/About aren't gate-able â€” you
 # always need Settings to turn features back on)
 pages = [page for flag, page in all_pages if flag is None or features.get(flag, True)]
 
@@ -649,14 +667,14 @@ with st.sidebar:
 
     if selected_theme != theme:
         st.session_state["dd_theme"] = selected_theme
-        st.query_params["theme"] = selected_theme
+
         st.rerun()
 
     st.caption("Application theme")
     st.divider()
 
 
-    st.markdown("## 🩺 DataDoctorAI")
+    st.markdown("## ðŸ©º DataDoctorAI")
 
     mode_label = "ENTERPRISE" if mode == "enterprise" else "DEMO"
     mode_class = "enterprise" if mode == "enterprise" else "demo"
@@ -847,7 +865,7 @@ with st.sidebar:
 
             <div class="dd-sidebar-backend">
                 <div class="dd-sidebar-backend-icon">
-                    {"🧱" if dbx_ready else "🦆"}
+                    {"ðŸ§±" if dbx_ready else "ðŸ¦†"}
                 </div>
                 <div>
                     <div class="dd-sidebar-backend-name">
@@ -895,3 +913,5 @@ if st.session_state.pop("dd_navigate_to_monitor", False):
     st.switch_page(monitor_page)
 
 nav.run()
+
+
