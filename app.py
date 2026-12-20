@@ -145,6 +145,7 @@ def _inject_global_theme(theme="dark"):
     [data-testid="stToolbar"],
     [data-testid="stToolbarActions"],
     [data-testid="stAppDeployButton"],
+    [data-testid="stStatusWidget"],
     [data-testid="stMainMenu"],
     [data-testid="stDecoration"],
     #MainMenu,
