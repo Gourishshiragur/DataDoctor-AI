@@ -611,7 +611,7 @@ theme = st.session_state["dd_theme"]
 _inject_global_theme(theme)
 
 monitor_page = st.Page(
-    Monitor.render, title="Monitor", icon="ðŸ›°ï¸", url_path="monitor"
+    Monitor.render, title="Monitor", icon=":material/monitor:", url_path="monitor"
 )
 
 dashboard_page = st.Page(
@@ -630,10 +630,10 @@ all_pages = [
     (None, st.Page(Welcome.render, title="Welcome", icon=":material/home:", url_path="welcome")),
     (None, auth_page),
     ("dashboard", dashboard_page),
-    ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon="ðŸ§ª", url_path="pipeline-studio")),
-    ("business_ai", st.Page(BusinessAI.render, title="Business AI", icon="ðŸ¤–", url_path="business-ai")),
+    ("pipeline_builder", st.Page(PipelineStudio.render, title="Pipeline Studio", icon=":material/science:", url_path="pipeline-studio")),
+    ("business_ai", st.Page(BusinessAI.render, title="Business AI", icon=":material/smart_toy:", url_path="business-ai")),
     ("pipeline_monitor", monitor_page),
-    (None, st.Page(Replay.render, title="Replay", icon="âª", url_path="replay")),
+    (None, st.Page(Replay.render, title="Replay", icon=":material/replay:", url_path="replay")),
     (None, settings_page),
     (None, st.Page(About.render, title="About", icon="â„¹ï¸", url_path="about")),
 ]
@@ -908,6 +908,7 @@ if st.session_state.pop("dd_navigate_to_monitor", False):
     st.switch_page(monitor_page)
 
 nav.run()
+
 
 
 
