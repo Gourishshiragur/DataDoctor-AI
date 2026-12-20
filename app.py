@@ -360,6 +360,29 @@ def _inject_global_theme(theme="dark"):
             -webkit-text-fill-color: #172033 !important;
         }
 
+        /* Light mode: dropdown controls and popup options */
+        [data-baseweb="select"] > div,
+        [data-baseweb="select"] input,
+        [data-baseweb="tag"],
+        [data-baseweb="popover"],
+        [data-baseweb="menu"],
+        [role="listbox"],
+        [role="option"] {
+            background-color: #FFFFFF !important;
+            color: #334155 !important;
+            -webkit-text-fill-color: #334155 !important;
+        }
+
+        [role="option"]:hover,
+        [role="option"][aria-selected="true"] {
+            background-color: #DBEAFE !important;
+            color: #1E40AF !important;
+            -webkit-text-fill-color: #1E40AF !important;
+        }
+
+        [data-baseweb="select"] svg {
+            fill: #475569 !important;
+        }
         /* Dashboard: incident cards, charts and data containers */
         .incident-empty, .incident-ok,
         [data-testid="stPlotlyChart"],
