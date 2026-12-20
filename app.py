@@ -635,7 +635,7 @@ all_pages = [
     ("pipeline_monitor", monitor_page),
     (None, st.Page(Replay.render, title="Replay", icon=":material/replay:", url_path="replay")),
     (None, settings_page),
-    (None, st.Page(About.render, title="About", icon="â„¹ï¸", url_path="about")),
+    (None, st.Page(About.render, title="About", icon=":material/info:", url_path="about")),
 ]
 # feature flag of None = always shown (Replay/Settings/About aren't gate-able â€” you
 # always need Settings to turn features back on)
@@ -908,6 +908,7 @@ if st.session_state.pop("dd_navigate_to_monitor", False):
     st.switch_page(monitor_page)
 
 nav.run()
+
 
 
 
