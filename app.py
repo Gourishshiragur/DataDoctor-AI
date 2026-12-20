@@ -535,6 +535,46 @@ def _inject_global_theme(theme="dark"):
             -webkit-text-fill-color: #172033 !important;
         }
 
+
+        /* Pipeline Studio light theme */
+        .dd-shell {
+            background: #FFFFFF !important;
+            border: 1px solid #D9E2EF !important;
+            box-shadow: 0 8px 24px rgba(15,23,42,.08) !important;
+        }
+        .dd-title, .dd-name, .dd-stage-name, .dd-stage-rows,
+        .dd-live-title, .dd-metric b {
+            color: #172033 !important;
+        }
+        .dd-subtitle, .dd-detail, .dd-footer, .dd-stage-message,
+        .dd-stage-state, .dd-live-sub {
+            color: #5B667A !important;
+        }
+        .dd-icon, .dd-stage, .dd-metric {
+            background: #EEF2F7 !important;
+            color: #334155 !important;
+            border-color: #D9E2EF !important;
+        }
+        .dd-stage.complete .dd-icon {
+            background: #DCFCE7 !important;
+            color: #166534 !important;
+        }
+        .dd-stage.active .dd-icon {
+            background: #DBEAFE !important;
+            color: #1D4ED8 !important;
+        }
+        .dd-stage.complete {
+            background: #F0FDF4 !important;
+        }
+        .dd-stage.active {
+            background: #EFF6FF !important;
+        }
+        .dd-live {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
+
         /* Remove known hardcoded dark HTML card backgrounds */
         [style*="#0B1220"],
         [style*="#0b1220"],

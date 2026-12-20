@@ -1676,7 +1676,7 @@ def render():
     mode = current_mode(load_settings())
 
     # Keep live monitoring visible even when no dataset is selected.
-    browser_live.render(mode=mode, height=430)
+    browser_live.render(mode=mode, height=430, theme=st.session_state.get("dd_theme", "dark"))
 
     _persisted_active_dataset = None
 

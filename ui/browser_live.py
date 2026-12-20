@@ -4,11 +4,11 @@ import json
 import streamlit.components.v1 as components
 
 
-def render(run_id: str = "", mode: str = "enterprise", height: int = 430):
+def render(run_id: str = "", mode: str = "enterprise", height: int = 430, theme: str = "dark"):
     run_id = str(run_id or "").strip()
     mode = str(mode or "enterprise").strip()
 
-    config = json.dumps({"run_id": run_id, "mode": mode})
+    config = json.dumps({"run_id": run_id, "mode": mode, "theme": str(theme).lower()})
 
     html = r'''
 <!doctype html>
@@ -543,6 +543,43 @@ setInterval(pollStatus, 2000);
 </body>
 </html>
 '''
+
+
+    if str(theme).lower() == "light":
+        html = html.replace(
+            "</style>",
+            """
+            body { color:#172033 !important; color-scheme:light; }
+            .dd-live {
+                background:#FFFFFF !important;
+                border-color:#D9E2EF !important;
+                box-shadow:0 8px 24px rgba(15,23,42,.08) !important;
+            }
+            .dd-live-title,.dd-stage-name,.dd-stage-rows,.dd-metric b {
+                color:#172033 !important;
+            }
+            .dd-live-sub,.dd-stage-message,.dd-stage-state,.dd-metric {
+                color:#5B667A !important;
+            }
+            .dd-stage,.dd-metric {
+                background:#F1F5F9 !important;
+                border-color:#D9E2EF !important;
+            }
+            .dd-stage.active {
+                background:#DBEAFE !important;
+                border-color:#60A5FA !important;
+            }
+            .dd-stage.complete {
+                background:#DCFCE7 !important;
+                border-color:#86EFAC !important;
+            }
+            .dd-stage.failed {
+                background:#FEE2E2 !important;
+                border-color:#FCA5A5 !important;
+            }
+            </style>""",
+            1,
+        )
 
     html = html.replace("__CONFIG__", config)
     components.html(html, height=height, scrolling=False)

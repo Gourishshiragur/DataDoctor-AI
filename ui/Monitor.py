@@ -420,7 +420,7 @@ def render():
 
     settings = load_settings()
     monitor_mode = current_mode(settings)
-    browser_live.render(mode=monitor_mode, height=430)
+    browser_live.render(mode=monitor_mode, height=430, theme=st.session_state.get("dd_theme", "dark"))
 
     from ui.ingestion_monitor import render_ingestion_monitor
     render_ingestion_monitor(detailed=True)

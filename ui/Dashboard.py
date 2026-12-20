@@ -1080,7 +1080,7 @@ def render():
             )
 
     _render_live_pipeline()
-    browser_live.render(mode=mode, height=430)
+    browser_live.render(mode=mode, height=430, theme=st.session_state.get("dd_theme", "dark"))
 
     from ui.ingestion_monitor import render_ingestion_monitor
     render_ingestion_monitor(detailed=False)
