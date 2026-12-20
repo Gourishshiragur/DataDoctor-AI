@@ -42,3 +42,6 @@ ui/*.before-*
 fix_*.py
 hide_*.py
 apply_*patch.py
+
+hide_anchors.py
+*.bak7

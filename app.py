@@ -193,6 +193,15 @@ def _inject_global_theme(theme="dark"):
         visibility: visible !important;
     }
 
+    /* Hide heading anchor-link icons */
+    [data-testid="stHeaderActionElements"],
+    [data-testid="stHeadingActionElements"],
+    .stApp h1 a.anchor-link, .stApp h2 a.anchor-link, .stApp h3 a.anchor-link,
+    .stApp h4 a.anchor-link, .stApp h5 a.anchor-link, .stApp h6 a.anchor-link,
+    .stApp [data-testid="stHeading"] a[href^="#"] {
+        display: none !important;
+    }
+
     __LIGHT_OVERRIDES__
     """
 
