@@ -383,6 +383,48 @@ def _inject_global_theme(theme="dark"):
         [data-baseweb="select"] svg {
             fill: #475569 !important;
         }
+        /* Force actual Streamlit selection controls to Light mode */
+        [data-testid="stSelectbox"],
+        [data-testid="stMultiSelect"],
+        [data-testid="stSelectbox"] [data-baseweb="select"],
+        [data-testid="stMultiSelect"] [data-baseweb="select"],
+        [data-baseweb="select"] > div {
+            color-scheme: light !important;
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #CBD5E1 !important;
+        }
+
+        [data-baseweb="select"] > div > div,
+        [data-baseweb="select"] [class*="singleValue"],
+        [data-baseweb="select"] [class*="placeholder"],
+        [data-baseweb="select"] [class*="value"],
+        [data-testid="stSelectbox"] *,
+        [data-testid="stMultiSelect"] * {
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+        }
+
+        [data-testid="stTextInput"] input,
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stNumberInput"] input,
+        [data-testid="stDateInput"] input,
+        [data-testid="stTimeInput"] input {
+            color-scheme: light !important;
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            -webkit-text-fill-color: #172033 !important;
+            border-color: #CBD5E1 !important;
+        }
+
+        [data-testid="stNumberInput"],
+        [data-testid="stDateInput"],
+        [data-testid="stTimeInput"],
+        [data-testid="stFileUploader"] section {
+            background: #FFFFFF !important;
+            color: #172033 !important;
+            border-color: #D9E2EF !important;
+        }
         /* Dashboard: incident cards, charts and data containers */
         .incident-empty, .incident-ok,
         [data-testid="stPlotlyChart"],
