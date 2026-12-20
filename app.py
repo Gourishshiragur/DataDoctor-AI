@@ -141,6 +141,58 @@ def _inject_global_theme(theme="dark"):
     .dd-status-danger { color: var(--dd-danger) !important; }
     .dd-status-ai { color: var(--dd-ai) !important; }
 
+    /* Hide Streamlit toolbar: Fork, GitHub, menu, deploy, footer */
+    [data-testid="stToolbar"],
+    [data-testid="stToolbarActions"],
+    [data-testid="stAppDeployButton"],
+    [data-testid="stMainMenu"],
+    [data-testid="stDecoration"],
+    #MainMenu,
+    footer {
+        display: none !important;
+        visibility: hidden !important;
+    }
+    /* Keep the header (it holds the sidebar open button) but make it invisible */
+    [data-testid="stHeader"] {
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+
+    @media (max-width: 640px) {
+        .block-container,
+        [data-testid="stMainBlockContainer"] {
+            padding: 1.25rem 1rem 6rem 1rem !important;
+        }
+        .stApp h1, .dd-title, .dd-hero h1 {
+            font-size: 2.2rem !important;
+            line-height: 1.1 !important;
+            letter-spacing: -0.02em !important;
+        }
+        .dd-subtitle, .dd-hero p {
+            font-size: 1rem !important;
+            line-height: 1.5 !important;
+        }
+        .dd-hero, .dd-panel {
+            padding: 18px !important;
+            border-radius: 16px !important;
+        }
+    }
+
+    /* Hide everything in the header (Fork, GitHub, menu), keep sidebar toggle */
+    header,
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stToolbarActions"],
+    [data-testid="stAppToolbar"],
+    [class*="stToolbar"] {
+        visibility: hidden !important;
+    }
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        visibility: visible !important;
+    }
+
     __LIGHT_OVERRIDES__
     """
 
@@ -235,7 +287,7 @@ st.set_page_config(
     page_title="DataDoctorAI",
     page_icon="🩺",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 # Start the browser-side live pipeline status server once.
@@ -257,8 +309,12 @@ settings = load_settings()
 mode = current_mode(settings)
 features = get_feature_flags(settings)
 
-appearance = settings.setdefault("appearance", {"theme": "dark"})
-theme = str(appearance.get("theme", "dark")).lower()
+# Per-visitor theme: never write it to the shared settings file
+if "dd_theme" not in st.session_state:
+    st.session_state["dd_theme"] = str(
+        settings.get("appearance", {}).get("theme", "dark")
+    ).lower()
+theme = st.session_state["dd_theme"]
 _inject_global_theme(theme)
 
 monitor_page = st.Page(
@@ -312,8 +368,7 @@ with st.sidebar:
     )
 
     if selected_theme != theme:
-        settings["appearance"]["theme"] = selected_theme
-        save_settings(settings)
+        st.session_state["dd_theme"] = selected_theme
         st.rerun()
 
     st.caption("Application theme")
@@ -511,7 +566,7 @@ with st.sidebar:
 
             <div class="dd-sidebar-backend">
                 <div class="dd-sidebar-backend-icon">
-                    {"DB" if dbx_ready else "DB"}
+                    {"🧱" if dbx_ready else "🦆"}
                 </div>
                 <div>
                     <div class="dd-sidebar-backend-name">
