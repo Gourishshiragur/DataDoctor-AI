@@ -486,8 +486,6 @@ def _inject_global_theme(theme="dark"):
         .dd-live .dd-metric b {
             color: #172033 !important;
         }
-"""
-
         /* GLOBAL LIGHT MODE OVERRIDE - DEC 2026 */
         :root,
         html,
@@ -533,6 +531,9 @@ def _inject_global_theme(theme="dark"):
             color: #172033 !important;
             border-color: #D9E2EF !important;
         }
+"""
+
+
 
     values = {
         "__SCHEME__": "light" if light else "dark",
