@@ -45,3 +45,7 @@ apply_*patch.py
 
 hide_anchors.py
 *.bak7
+# Runtime ingestion database
+database/ingestion_events.sqlite3
+database/ingestion_events.sqlite3-wal
+database/ingestion_events.sqlite3-shm

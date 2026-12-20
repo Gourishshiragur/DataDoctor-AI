@@ -142,8 +142,6 @@ def _inject_global_theme(theme="dark"):
     .dd-status-ai { color: var(--dd-ai) !important; }
 
     /* Hide Streamlit toolbar: Fork, GitHub, menu, deploy, footer */
-    [data-testid="stToolbar"],
-    [data-testid="stToolbarActions"],
     [data-testid="stAppDeployButton"],
     [data-testid="stStatusWidget"],
     [data-testid="stMainMenu"],
@@ -180,9 +178,6 @@ def _inject_global_theme(theme="dark"):
     }
 
     /* Hide Streamlit toolbar and hosting branding */
-    [data-testid="stToolbar"],
-    [data-testid="stToolbarActions"],
-    [data-testid="stAppToolbar"],
     [data-testid="stStatusWidget"],
     [data-testid="stAppDeployButton"],
     .viewerBadge_container,
@@ -200,6 +195,7 @@ def _inject_global_theme(theme="dark"):
     [data-testid="stExpandSidebarButton"],
     [data-testid="stSidebarCollapsedControl"],
     [data-testid="collapsedControl"] {
+        display: flex !important;
         visibility: visible !important;
         opacity: 1 !important;
     }
@@ -626,7 +622,7 @@ with st.sidebar:
     st.divider()
 
 
-nav = st.navigation(pages)
+nav = st.navigation(pages, position="sidebar")
 
 welcome_action = st.session_state.pop("dd_welcome_action", None)
 
