@@ -917,6 +917,13 @@ with st.sidebar:
 
 nav = st.navigation(pages, position="sidebar")
 
+# Process Supabase confirmation and recovery links before page execution.
+auth_callback_result = Auth.handle_auth_callback()
+
+if auth_callback_result in ("recovery", "error"):
+    st.switch_page(auth_page)
+
+
 welcome_action = st.session_state.pop("dd_welcome_action", None)
 
 if welcome_action == "demo":

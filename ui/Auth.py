@@ -100,6 +100,57 @@ def _complete_supabase_login(client, response):
     st.rerun()
 
 
+def handle_auth_callback():
+    """Process Supabase email confirmation and password recovery links."""
+    token_hash = st.query_params.get("token_hash")
+    auth_type = st.query_params.get("type")
+
+    if not token_hash or auth_type not in ("email", "recovery"):
+        return None
+
+    try:
+        client = _supabase_client()
+        if client is None:
+            raise RuntimeError("Supabase is not configured.")
+
+        response = client.auth.verify_otp({
+            "token_hash": token_hash,
+            "type": auth_type,
+        })
+
+        user = _field(response, "user")
+        session = _field(response, "session")
+
+        if not user or not session:
+            raise RuntimeError("Authentication session was not created.")
+
+        if auth_type == "email":
+            _activate_cloud_user(user, session)
+            st.session_state["dd_auth_success"] = True
+            st.session_state["dd_auth_notice"] = (
+                "Your email has been verified successfully."
+            )
+
+        elif auth_type == "recovery":
+            st.session_state["dd_password_reset_email"] = (
+                _field(user, "email", "") or ""
+            )
+            st.session_state["dd_password_reset_pending"] = True
+            st.session_state["dd_password_reset_verified"] = True
+            st.session_state["dd_auth_mode"] = "Forgot Password"
+
+        st.query_params.clear()
+        return auth_type
+
+    except Exception:
+        st.query_params.clear()
+        st.session_state["dd_auth_callback_error"] = (
+            "This authentication link is invalid, expired, or already used. "
+            "Please request a new email."
+        )
+        return "error"
+
+
 def logout():
     client = st.session_state.get("_dd_supabase_client")
 
@@ -297,6 +348,12 @@ def render():
                 st.error("Cloud authentication configuration error: " + supabase_error)
                 return
 
+            callback_error = st.session_state.pop(
+                "dd_auth_callback_error", None
+            )
+            if callback_error:
+                st.error(callback_error)
+
             if supabase_client is not None:
                 st.caption("Secure cloud account authentication")
 
@@ -368,39 +425,123 @@ def render():
                                 st.error("Unable to request recovery. Please try again later.")
                 else:
                     email = st.session_state.get("dd_password_reset_email", "")
-                    st.caption("Recovery code sent to " + email)
 
-                    recovery_code = st.text_input("Recovery code", key="dd_recovery_code").strip()
-                    new_password = st.text_input("New password", type="password", key="dd_new_password")
-                    confirm_password = st.text_input("Confirm new password", type="password", key="dd_confirm_new_password")
+                    if st.session_state.get("dd_password_reset_verified"):
+                        st.success("Recovery link verified. Set your new password below.")
 
-                    if st.button("Verify & Update Password", key="dd_update_password", use_container_width=True):
-                        if len(new_password) < 8:
-                            st.error("Password must contain at least 8 characters.")
-                        elif new_password != confirm_password:
-                            st.error("Passwords do not match.")
-                        elif not recovery_code:
-                            st.error("Enter the recovery code.")
-                        else:
-                            try:
-                                response = supabase_client.auth.verify_otp({
-                                    "email": email,
-                                    "token": recovery_code,
-                                    "type": "recovery",
-                                })
-                                session = _field(response, "session")
-                                if not session:
-                                    raise RuntimeError("Recovery session was not created.")
+                        new_password = st.text_input(
+                            "New password",
+                            type="password",
+                            key="dd_new_password_link"
+                        )
+                        confirm_password = st.text_input(
+                            "Confirm new password",
+                            type="password",
+                            key="dd_confirm_new_password_link"
+                        )
 
-                                supabase_client.auth.update_user({
-                                    "password": new_password
-                                })
+                        if st.button(
+                            "Update Password",
+                            key="dd_update_password_link",
+                            use_container_width=True
+                        ):
+                            if len(new_password) < 8:
+                                st.error("Password must contain at least 8 characters.")
+                            elif new_password != confirm_password:
+                                st.error("Passwords do not match.")
+                            elif supabase_client is None:
+                                st.error("Supabase connection is unavailable.")
+                            else:
+                                try:
+                                    supabase_client.auth.update_user({
+                                        "password": new_password
+                                    })
 
-                                st.session_state.pop("dd_password_reset_pending", None)
-                                st.session_state.pop("dd_password_reset_email", None)
-                                _complete_supabase_login(supabase_client, response)
-                            except Exception:
-                                st.error("Password recovery failed. Check the code and try again.")
+                                    try:
+                                        supabase_client.auth.sign_out()
+                                    except Exception:
+                                        pass
+
+                                    for key in (
+                                        "dd_password_reset_pending",
+                                        "dd_password_reset_email",
+                                        "dd_password_reset_verified",
+                                        "dd_recovery_code",
+                                        "dd_new_password_link",
+                                        "dd_confirm_new_password_link",
+                                    ):
+                                        st.session_state.pop(key, None)
+
+                                    st.session_state["dd_auth_mode"] = "Login"
+                                    st.session_state["dd_auth_notice"] = (
+                                        "Your password has been updated successfully. Please log in."
+                                    )
+                                    st.rerun()
+
+                                except Exception as exc:
+                                    st.error("Password update failed. Please try again.")
+
+                    else:
+                        st.caption("Recovery code sent to " + email)
+
+                        recovery_code = st.text_input(
+                            "Recovery code",
+                            key="dd_recovery_code"
+                        ).strip()
+                        new_password = st.text_input(
+                            "New password",
+                            type="password",
+                            key="dd_new_password"
+                        )
+                        confirm_password = st.text_input(
+                            "Confirm new password",
+                            type="password",
+                            key="dd_confirm_new_password"
+                        )
+
+                        if st.button(
+                            "Verify & Update Password",
+                            key="dd_update_password",
+                            use_container_width=True
+                        ):
+                            if len(new_password) < 8:
+                                st.error("Password must contain at least 8 characters.")
+                            elif new_password != confirm_password:
+                                st.error("Passwords do not match.")
+                            elif not recovery_code:
+                                st.error("Enter the recovery code.")
+                            else:
+                                try:
+                                    response = supabase_client.auth.verify_otp({
+                                        "email": email,
+                                        "token": recovery_code,
+                                        "type": "recovery",
+                                    })
+                                    session = _field(response, "session")
+                                    if not session:
+                                        raise RuntimeError("Recovery session was not created.")
+
+                                    supabase_client.auth.update_user({
+                                        "password": new_password
+                                    })
+
+                                    st.session_state.pop("dd_password_reset_pending", None)
+                                    st.session_state.pop("dd_password_reset_email", None)
+                                    st.session_state.pop("dd_password_reset_verified", None)
+
+                                    try:
+                                        supabase_client.auth.sign_out()
+                                    except Exception:
+                                        pass
+
+                                    st.session_state["dd_auth_mode"] = "Login"
+                                    st.session_state["dd_auth_notice"] = (
+                                        "Your password has been updated successfully. Please log in."
+                                    )
+                                    st.rerun()
+
+                                except Exception:
+                                    st.error("Password recovery failed. Check the code and try again.")
 
                 if st.button("Back to Login", key="dd_recovery_back", use_container_width=True):
                     st.session_state["dd_auth_mode"] = "Login"
@@ -463,8 +604,11 @@ def render():
                                     _complete_supabase_login(supabase_client, response)
                                 else:
                                     st.session_state["dd_pending_signup_email"] = email
-                                    st.session_state["dd_auth_mode"] = "Login"
-                                    st.session_state["dd_auth_notice"] = "Account created! Open the confirmation link we emailed you, then log in here."
+                                    st.session_state["dd_auth_mode"] = "Verify Email"
+                                    st.session_state["dd_auth_notice"] = (
+                                        "Account created! Check your email for the verification link "
+                                        "or enter the verification code."
+                                    )
                                     st.rerun()
 
                             else:
