@@ -1,5 +1,5 @@
 ﻿"""
-app.py â€” DataDoctorAI entry point.
+app.py — DataDoctorAI entry point.
 
 Sets up global page config, shared session state, and the sidebar navigation across
 all pages (Dashboard, Pipeline Studio, Business AI, Monitor, Replay, Settings, About).
@@ -627,7 +627,7 @@ def _inject_global_theme(theme="dark"):
 
 st.set_page_config(
     page_title="DataDoctorAI",
-    page_icon="ðŸ©º",
+    page_icon="🩺",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -686,7 +686,7 @@ all_pages = [
     (None, settings_page),
     (None, st.Page(About.render, title="About", icon=":material/info:", url_path="about")),
 ]
-# feature flag of None = always shown (Replay/Settings/About aren't gate-able â€” you
+# feature flag of None = always shown (Replay/Settings/About aren't gate-able — you
 # always need Settings to turn features back on)
 pages = [page for flag, page in all_pages if flag is None or features.get(flag, True)]
 
@@ -698,7 +698,7 @@ with st.sidebar:
     st.divider()
 
 
-    st.markdown("## ðŸ©º DataDoctorAI")
+    st.markdown("## 🩺 DataDoctorAI")
 
     mode_label = "ENTERPRISE" if mode == "enterprise" else "DEMO"
     mode_class = "enterprise" if mode == "enterprise" else "demo"
@@ -889,7 +889,7 @@ with st.sidebar:
 
             <div class="dd-sidebar-backend">
                 <div class="dd-sidebar-backend-icon">
-                    {"ðŸ§±" if dbx_ready else "ðŸ¦†"}
+                    {"🧱" if dbx_ready else "🦆"}
                 </div>
                 <div>
                     <div class="dd-sidebar-backend-name">

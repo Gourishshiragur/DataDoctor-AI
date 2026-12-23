@@ -463,8 +463,8 @@ def render():
                                     _complete_supabase_login(supabase_client, response)
                                 else:
                                     st.session_state["dd_pending_signup_email"] = email
-                                    st.session_state["dd_auth_mode"] = "Verify Email"
-                                    st.session_state["dd_auth_notice"] = "Account created successfully! Check your inbox for the verification code, then verify your email to continue."
+                                    st.session_state["dd_auth_mode"] = "Login"
+                                    st.session_state["dd_auth_notice"] = "Account created! Open the confirmation link we emailed you, then log in here."
                                     st.rerun()
 
                             else:

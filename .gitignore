@@ -49,3 +49,9 @@ hide_anchors.py
 database/ingestion_events.sqlite3
 database/ingestion_events.sqlite3-wal
 database/ingestion_events.sqlite3-shm
+
+*.bak8
+fix_signup_flow.py
+
+*.bak9
+fix_emoji.py
