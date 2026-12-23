@@ -30,7 +30,7 @@ import pandas as pd
 from config.settings import current_mode, get_databricks_config, load_settings
 
 
-def _get_connection(mode=None):
+def _get_connection(mode=None, settings=None):
     """
     Create a secure Databricks SQL connection.
 
@@ -39,7 +39,7 @@ def _get_connection(mode=None):
     """
     from databricks import sql
 
-    settings = load_settings()
+    settings = settings if settings is not None else load_settings()
     mode = mode or current_mode(settings)
     cfg = get_databricks_config(settings, mode)
 
@@ -228,11 +228,11 @@ def execute_ddl(statement: str, mode: Optional[str] = None) -> None:
         conn.close()
 
 
-def test_connection(mode: Optional[str] = None) -> tuple[bool, str]:
+def test_connection(mode: Optional[str] = None, settings=None) -> tuple[bool, str]:
     conn = None
 
     try:
-        conn = _get_connection(mode)
+        conn = _get_connection(mode, settings=settings)
         cur = conn.cursor()
 
         try:

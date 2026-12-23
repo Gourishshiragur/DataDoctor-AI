@@ -80,7 +80,7 @@ def _databricks_workspace_form(settings, mode: str, icon: str, blurb: str):
     if st.button("Test connection", key=f"{mode}_test"):
         if is_databricks_configured(settings, mode):
             with st.spinner(f"Testing {mode.title()} workspace connection..."):
-                ok, msg = test_connection(mode=mode)
+                ok, msg = test_connection(mode=mode, settings=settings)
             (st.success if ok else st.error)(msg)
         else:
             st.warning("Fill in Workspace URL, Token, and HTTP Path first.")

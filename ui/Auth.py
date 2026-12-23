@@ -214,9 +214,11 @@ def render():
     }
     [data-testid="stTextInput"] label {color:var(--dd-text,#d4e1f5)!important}
     [data-testid="stTextInput"] input {
-        background:rgba(8,15,30,.7)!important;
-        border:1px solid rgba(160,185,255,.25)!important;
-        border-radius:11px!important;color:white!important;
+        background:var(--dd-surface,#ffffff)!important;
+        border:1px solid var(--dd-border,#D9E2EF)!important;
+        border-radius:11px!important;
+        color:var(--dd-text,#172033)!important;
+        -webkit-text-fill-color:var(--dd-text,#172033)!important;
         min-height:44px;
     }
     .st-key-dd_auth_card div.stButton > button {

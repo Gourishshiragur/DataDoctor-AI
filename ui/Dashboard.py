@@ -668,16 +668,17 @@ def _render_analytics(runs):
 
     def glass_figure(height=340):
         fig = go.Figure()
+        light_theme = st.session_state.get("dd_theme", "dark") == "light"
         fig.update_layout(
-            template="plotly_dark",
+            template="plotly_white" if light_theme else "plotly_dark",
             autosize=True,
             height=height,
             margin=dict(l=18, r=22, t=22, b=42),
             paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(9,18,34,0.24)",
+            plot_bgcolor="#FFFFFF" if light_theme else "rgba(9,18,34,0.24)",
             font=dict(
                 family="Inter, Segoe UI, sans-serif",
-                color="#dbeafe",
+                color="#172033" if light_theme else "#dbeafe",
                 size=11,
             ),
             legend=dict(
@@ -687,27 +688,27 @@ def _render_analytics(runs):
                 xanchor="left",
                 x=0,
                 bgcolor="rgba(0,0,0,0)",
-                font=dict(size=10, color="#b8c9df"),
+                font=dict(size=10, color="#475569" if light_theme else "#b8c9df"),
             ),
             hoverlabel=dict(
-                bgcolor="#101e34",
+                bgcolor="#FFFFFF" if light_theme else "#101e34",
                 bordercolor="rgba(100,190,255,.45)",
-                font=dict(color="#eff8ff", size=12),
+                font=dict(color="#172033" if light_theme else "#eff8ff", size=12),
             ),
         )
         fig.update_xaxes(
             showgrid=False,
             zeroline=False,
             showline=False,
-            tickfont=dict(color="#9fb3cc", size=10),
+            tickfont=dict(color="#475569" if light_theme else "#9fb3cc", size=10),
             automargin=True,
         )
         fig.update_yaxes(
             showgrid=True,
-            gridcolor="rgba(148,163,184,0.12)",
+            gridcolor="rgba(148,163,184,0.25)" if light_theme else "rgba(148,163,184,0.12)",
             zeroline=False,
             showline=False,
-            tickfont=dict(color="#9fb3cc", size=10),
+            tickfont=dict(color="#475569" if light_theme else "#9fb3cc", size=10),
             automargin=True,
         )
         return fig
