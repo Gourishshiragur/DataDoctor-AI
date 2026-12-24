@@ -55,3 +55,12 @@ fix_signup_flow.py
 
 *.bak9
 fix_emoji.py
+
+*.backup-*
+*.bak*
+
+backups/
+backup_before_*/
+*.before-*
+*.backup*
+*.bak*
