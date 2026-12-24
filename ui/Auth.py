@@ -589,10 +589,7 @@ def render():
                     if supabase_client is not None:
                         try:
                             if mode == "Create Account":
-                                response = supabase_client.auth.sign_up({
-                                    "email": email,
-                                    "password": password,
-                                })
+                                response = supabase_client.auth.sign_up({"email": email, "password": password, "options": {"email_redirect_to": os.environ.get("DD_APP_URL", "https://datadoctor-ai-es8btd2jkrgyjgnczryk4w.streamlit.app/login")}})
 
                                 user = _field(response, "user")
                                 session = _field(response, "session")
